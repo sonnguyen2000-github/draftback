@@ -5,35 +5,164 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use draftback_core::{
     AppContext, CaptureError, CaptureEvent, DEFAULT_MAX_SNAPSHOT_BYTES, DecodeMode,
-    DraftDebouncer, KeystrokeBuffer, PlatformCapture, PrivacyConfig, decode_vietnamese,
+    DraftDebouncer, DraftRecord, DraftStore, KeystrokeBuffer, NewDraft, PlatformCapture,
+    PrivacyConfig, RetentionConfig, decode_vietnamese,
 };
 
 fn main() -> ExitCode {
-    #[cfg(target_os = "macos")]
-    {
-        run_macos()
-    }
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let debug = args.iter().any(|a| a == "--debug");
+    let decode_mode = parse_decode_mode(&args);
+    let cmd = args.iter().find(|a| !a.starts_with('-')).map(String::as_str);
 
-    #[cfg(not(target_os = "macos"))]
-    {
-        println!("draftback: no platform capture backend configured for this OS");
-        ExitCode::SUCCESS
+    match cmd {
+        Some("history") => run_history(&args, decode_mode),
+        Some("search") => run_search(&args, decode_mode),
+        Some("prune") => run_prune(),
+        _ => {
+            #[cfg(target_os = "macos")]
+            {
+                run_macos(cmd, debug, decode_mode)
+            }
+
+            #[cfg(not(target_os = "macos"))]
+            {
+                let _ = (cmd, debug, decode_mode);
+                println!("draftback: no platform capture backend configured for this OS");
+                ExitCode::SUCCESS
+            }
+        }
     }
 }
 
-#[cfg(target_os = "macos")]
-fn run_macos() -> ExitCode {
-    let capture = draftback_macos::MacOsCapture::new();
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let debug = args.iter().any(|a| a == "--debug");
-    let decode_mode = if args.iter().any(|a| a == "--raw") {
+fn parse_decode_mode(args: &[String]) -> DecodeMode {
+    if args.iter().any(|a| a == "--raw") {
         DecodeMode::Raw
     } else if args.iter().any(|a| a == "--vni") {
         DecodeMode::Vni
     } else {
         DecodeMode::Telex
+    }
+}
+
+fn run_history(args: &[String], decode_mode: DecodeMode) -> ExitCode {
+    let limit = args
+        .iter()
+        .filter(|a| !a.starts_with('-'))
+        .nth(1)
+        .and_then(|s| s.parse::<usize>().ok())
+        .unwrap_or(20);
+
+    let store = match DraftStore::open_default(RetentionConfig::default()) {
+        Ok(s) => s,
+        Err(err) => {
+            eprintln!("error opening encrypted draft store: {err}");
+            return ExitCode::from(1);
+        }
     };
-    let cmd = args.iter().find(|a| !a.starts_with('-')).map(String::as_str);
+
+    match store.recent(limit) {
+        Ok(rows) if rows.is_empty() => {
+            println!("no drafts saved yet");
+            ExitCode::SUCCESS
+        }
+        Ok(rows) => {
+            for row in rows {
+                print_record(&row, decode_mode);
+            }
+            ExitCode::SUCCESS
+        }
+        Err(err) => {
+            eprintln!("error reading history: {err}");
+            ExitCode::from(1)
+        }
+    }
+}
+
+fn run_search(args: &[String], decode_mode: DecodeMode) -> ExitCode {
+    let mut limit = 20usize;
+    let mut terms = Vec::new();
+    let mut iter = args.iter().peekable();
+    let mut skipped_cmd = false;
+
+    while let Some(arg) = iter.next() {
+        if arg == "--limit" {
+            if let Some(val) = iter.next()
+                && let Ok(parsed) = val.parse::<usize>()
+            {
+                limit = parsed;
+            }
+            continue;
+        }
+        if arg.starts_with('-') {
+            continue;
+        }
+        if !skipped_cmd {
+            skipped_cmd = true;
+            continue;
+        }
+        terms.push(arg.as_str());
+    }
+
+    let query = terms.join(" ");
+    if query.trim().is_empty() {
+        eprintln!("usage: draftback search <query...> [--limit N] [--telex|--vni|--raw]");
+        return ExitCode::from(2);
+    }
+
+    let store = match DraftStore::open_default(RetentionConfig::default()) {
+        Ok(s) => s,
+        Err(err) => {
+            eprintln!("error opening encrypted draft store: {err}");
+            return ExitCode::from(1);
+        }
+    };
+
+    match store.search(&query, limit) {
+        Ok(rows) if rows.is_empty() => {
+            println!("no matching drafts found");
+            ExitCode::SUCCESS
+        }
+        Ok(rows) => {
+            for row in rows {
+                print_record(&row, decode_mode);
+            }
+            ExitCode::SUCCESS
+        }
+        Err(err) => {
+            eprintln!("error searching drafts: {err}");
+            ExitCode::from(1)
+        }
+    }
+}
+
+fn run_prune() -> ExitCode {
+    let mut store = match DraftStore::open_default(RetentionConfig::default()) {
+        Ok(s) => s,
+        Err(err) => {
+            eprintln!("error opening encrypted draft store: {err}");
+            return ExitCode::from(1);
+        }
+    };
+
+    match store.prune(current_timestamp_ms()) {
+        Ok(stats) => {
+            println!(
+                "pruned drafts: expired={}, over_quota={}",
+                stats.expired_deleted, stats.cap_deleted
+            );
+            ExitCode::SUCCESS
+        }
+        Err(err) => {
+            eprintln!("error pruning drafts: {err}");
+            ExitCode::from(1)
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn run_macos(cmd: Option<&str>, debug: bool, decode_mode: DecodeMode) -> ExitCode {
+    let capture = draftback_macos::MacOsCapture::new();
 
     match cmd {
         None | Some("status") => {
@@ -92,6 +221,19 @@ fn run_macos() -> ExitCode {
             }
         }
         Some("watch") => {
+            let mut store = match DraftStore::open_default(RetentionConfig::default()) {
+                Ok(mut s) => {
+                    if let Err(err) = s.prune(current_timestamp_ms()) {
+                        eprintln!("warning: initial prune failed: {err}");
+                    }
+                    Some(s)
+                }
+                Err(err) => {
+                    eprintln!("warning: encrypted store unavailable ({err}); running without persistence");
+                    None
+                }
+            };
+
             let privacy = PrivacyConfig::default();
             let mut debouncer = DraftDebouncer::new(1200);
             let mut keystroke_buffer = KeystrokeBuffer::new(1200, DEFAULT_MAX_SNAPSHOT_BYTES);
@@ -105,10 +247,12 @@ fn run_macos() -> ExitCode {
 
             let mut last_diag_key: Option<(i32, Option<String>, Option<String>, bool, bool, bool)> =
                 None;
+            let mut last_prune_ms = current_timestamp_ms();
             println!(
-                "watching focused text inputs (poll 100ms, debounce 1200ms, fallback={}, mode={})...",
+                "watching focused text inputs (poll 100ms, debounce 1200ms, fallback={}, mode={}, store={})...",
                 tap_handle.is_some(),
-                decode_mode.as_str()
+                decode_mode.as_str(),
+                store.is_some()
             );
             let _ = io::stdout().flush();
 
@@ -146,15 +290,14 @@ fn run_macos() -> ExitCode {
                 match capture.capture_snapshot(&privacy) {
                     Ok(Some(CaptureEvent::TextSnapshot { context, text, .. })) => {
                         if let Some(flushed) = keystroke_buffer.flush_now(now_ms) {
-                            print_decoded_fallback(decode_mode, &flushed);
+                            handle_fallback_flush(decode_mode, &flushed, store.as_mut());
                         }
                         if let Some(tap) = tap_handle.as_ref() {
                             // AX snapshot is authoritative for this control; discard queued fallback keys.
                             let _ = tap.try_recv_all();
                         }
                         if let Some(flushed) = debouncer.observe(context, text, now_ms) {
-                            print_event("ax", &flushed);
-                            let _ = io::stdout().flush();
+                            handle_ax_flush(&flushed, store.as_mut());
                         }
                     }
                     Ok(Some(_)) => {}
@@ -174,7 +317,7 @@ fn run_macos() -> ExitCode {
                                     if let Some(flushed) =
                                         keystroke_buffer.push_key(ctx.clone(), ev.key, ev.timestamp_ms)
                                     {
-                                        print_decoded_fallback(decode_mode, &flushed);
+                                        handle_fallback_flush(decode_mode, &flushed, store.as_mut());
                                     }
                                 }
                             }
@@ -193,11 +336,19 @@ fn run_macos() -> ExitCode {
 
                 let flush_now_ms = current_timestamp_ms();
                 if let Some(flushed) = debouncer.flush_due(flush_now_ms) {
-                    print_event("ax", &flushed);
-                    let _ = io::stdout().flush();
+                    handle_ax_flush(&flushed, store.as_mut());
                 }
                 if let Some(flushed) = keystroke_buffer.flush_due(flush_now_ms) {
-                    print_decoded_fallback(decode_mode, &flushed);
+                    handle_fallback_flush(decode_mode, &flushed, store.as_mut());
+                }
+
+                if flush_now_ms.saturating_sub(last_prune_ms) >= 60_000 {
+                    if let Some(s) = store.as_mut()
+                        && let Err(err) = s.prune(flush_now_ms)
+                    {
+                        eprintln!("warning: periodic prune failed: {err}");
+                    }
+                    last_prune_ms = flush_now_ms;
                 }
 
                 thread::sleep(Duration::from_millis(100));
@@ -205,13 +356,37 @@ fn run_macos() -> ExitCode {
         }
         Some(other) => {
             eprintln!("unknown subcommand: {other}");
-            eprintln!("usage: draftback [status|prompt|snapshot|watch] [--debug] [--telex|--vni|--raw]");
+            eprintln!(
+                "usage: draftback [status|prompt|snapshot|watch|history|search|prune] [--debug] [--telex|--vni|--raw]"
+            );
             ExitCode::from(2)
         }
     }
 }
 
-fn print_decoded_fallback(mode: DecodeMode, event: &CaptureEvent) {
+fn handle_ax_flush(event: &CaptureEvent, store: Option<&mut DraftStore>) {
+    print_event("ax", event);
+    let _ = io::stdout().flush();
+
+    if let (Some(store), CaptureEvent::TextSnapshot { context, text, timestamp_ms }) =
+        (store, event)
+        && let Err(err) = store.save_draft(NewDraft {
+            context: context.clone(),
+            source: "ax".to_string(),
+            raw_text: text.clone(),
+            decoded_text: text.clone(),
+            timestamp_ms: *timestamp_ms,
+        })
+    {
+        eprintln!("warning: failed to persist AX draft: {err}");
+    }
+}
+
+fn handle_fallback_flush(
+    mode: DecodeMode,
+    event: &CaptureEvent,
+    store: Option<&mut DraftStore>,
+) {
     match event {
         CaptureEvent::TextSnapshot {
             context,
@@ -221,18 +396,48 @@ fn print_decoded_fallback(mode: DecodeMode, event: &CaptureEvent) {
             let decoded = decode_vietnamese(text, mode);
             let decoded_event = CaptureEvent::TextSnapshot {
                 context: context.clone(),
-                text: decoded,
+                text: decoded.clone(),
                 timestamp_ms: *timestamp_ms,
             };
             let source = format!("fallback/{}", mode.as_str());
             print_event(&source, &decoded_event);
             let _ = io::stdout().flush();
+
+            if let Some(store) = store
+                && let Err(err) = store.save_draft(NewDraft {
+                    context: context.clone(),
+                    source: "fallback".to_string(),
+                    raw_text: text.clone(),
+                    decoded_text: decoded,
+                    timestamp_ms: *timestamp_ms,
+                })
+            {
+                eprintln!("warning: failed to persist fallback draft: {err}");
+            }
         }
         CaptureEvent::RawKeystroke { .. } => {
             print_event("fallback", event);
             let _ = io::stdout().flush();
         }
     }
+}
+
+fn print_record(row: &DraftRecord, mode: DecodeMode) {
+    let text = if row.source == "fallback" {
+        decode_vietnamese(&row.raw_text, mode)
+    } else {
+        row.decoded_text.clone()
+    };
+    println!(
+        "#{} [{}] [{}] {} ({}) | window={:?} | text={:?}",
+        row.id,
+        row.updated_at_ms,
+        row.source,
+        row.context.app_name,
+        row.context.bundle_id.as_deref().unwrap_or("-"),
+        row.context.window_title.as_deref().unwrap_or("-"),
+        text
+    );
 }
 
 fn print_event(source: &str, event: &CaptureEvent) {

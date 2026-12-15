@@ -6,4 +6,8 @@ license.workspace = true
 description.workspace = true
 
 [dependencies]
+directories = "6.0.0"
+keyring = "4.2.0"
+rand = "0.8"
+rusqlite = { version = "0.44.0", features = ["bundled-sqlcipher-vendored-openssl"] }
 vi = "0.8.0"

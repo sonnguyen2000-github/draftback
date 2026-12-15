@@ -1,9 +1,13 @@
 //! Core domain types, privacy filtering, and platform capture traits for `draftback`.
 
+pub mod storage;
 pub mod vietnamese;
 
 use std::fmt;
 
+pub use storage::{
+    DraftRecord, DraftStore, NewDraft, PruneStats, RetentionConfig, StorageError, default_db_path,
+};
 pub use vietnamese::{DecodeMode, KeyInput, KeystrokeBuffer, decode_vietnamese};
 
 /// Default maximum byte length stored for a single `AXValue` snapshot.
