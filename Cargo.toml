@@ -4,6 +4,7 @@ members = [
     "crates/core",
     "crates/platform-macos",
     "crates/cli",
+    "crates/app",
 ]
 
 [workspace.package]

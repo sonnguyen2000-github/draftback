@@ -27,6 +27,9 @@
 | [crates/platform-macos/src/workspace.rs](file:///Volumes/T7/draftback/crates/platform-macos/src/workspace.rs) | `NSRunningApplication` / `NSWorkspace` app metadata lookup |
 | [crates/platform-macos/src/event_tap.rs](file:///Volumes/T7/draftback/crates/platform-macos/src/event_tap.rs) | `CGEventTap` (`kCGHIDEventTap` -> `kCGSessionEventTap`) + hardware key filtering |
 | [crates/cli/src/main.rs](file:///Volumes/T7/draftback/crates/cli/src/main.rs) | `draftback` CLI (`status`, `prompt`, `snapshot`, `watch`, `history`, `search`, `prune`, `--debug`, `--telex`/`--vni`/`--raw`) |
+| [crates/app/Cargo.toml](file:///Volumes/T7/draftback/crates/app/Cargo.toml) | Tauri v2 desktop app manifest (`tauri` 2.13.1 + `global-shortcut` 2.4.1) |
+| [crates/app/src/main.rs](file:///Volumes/T7/draftback/crates/app/src/main.rs) | Menu bar tray, `Cmd+Shift+D` hotkey, background capture daemon, IPC commands |
+| [crates/app/ui/index.html](file:///Volumes/T7/draftback/crates/app/ui/index.html) | Spotlight-style quick-search UI + Telex/VNI/Raw toggle + keyboard navigation |
 
 ## Roadmap & Status
 
@@ -38,9 +41,11 @@
   - OS Keychain key management via `keyring` (`com.draftback.daemon` / `db-encryption-key`).
   - Session upsert (merges AX snapshots in place; appends fallback lines within 5 min window), TTL (48h) & disk-cap (50 MiB) pruning.
   - CLI `watch` persistence + `history`, `search`, and `prune` subcommands.
-- [ ] **Step 4 — Desktop UI**:
-  - Tauri v2 menu bar / tray app + global hotkey quick search.
-  - Raw / Telex / VNI view toggle in search results.
+- [x] **Step 4 — Desktop UI (`draftback-app`)**:
+  - Tauri v2 menu bar / tray app + global hotkey quick search (`Cmd+Shift+D`).
+  - Background hybrid capture daemon (`AXValue` + `CGEventTap` + `DraftStore`) with self-app exclusion and Pause/Resume.
+  - Raw / Telex / VNI live view toggle, FTS5 search, keyboard navigation, and clipboard copy.
+  - Configurable `StorageSettings` (`ttl_hours`, `max_disk_mb`, `max_ram_cache_mb` persisted in `settings.json`), `BoundedIconCache`, SQLite `PRAGMA cache_size`, and UI Limits panel (`Save & Apply`, `Prune Now`, `Clear All`).
 
 ## Ideas & Backlog
 

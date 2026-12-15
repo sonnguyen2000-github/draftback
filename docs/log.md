@@ -3,12 +3,14 @@
 ## Latest Verification
 
 - **Build**: `cargo check --workspace` — passed (**0 warnings**).
-- **Unit tests**: `cargo test --workspace` — passed (**21/21**):
-  - `draftback-core`: **16/16** (`PrivacyConfig` rules, `DraftDebouncer` baseline-on-focus / debounce / context-switch / 64 KiB cap / empty text, `decode_vietnamese` Raw/Telex/VNI, `KeystrokeBuffer`, and `DraftStore` SQLCipher encryption / session upsert / FTS5 Vietnamese search / TTL+cap pruning).
-  - `draftback-macos`: **5/5** (`is_secure_role`, `needs_manual_accessibility`, `is_text_input_role`, `is_hardware_key_event`, `map_keycode_to_input`).
+- **Unit tests**: `cargo test --workspace` — passed (**30/30**):
+  - `draftback-core`: **19/19** (`PrivacyConfig` rules, `DraftDebouncer` baseline-on-focus / debounce / context-switch / dynamic-title merge / 64 KiB cap / empty text, `decode_vietnamese` Raw/Telex/VNI, `KeystrokeBuffer` dynamic-title merge, and `DraftStore` SQLCipher encryption / session upsert / FTS5 Vietnamese search / TTL+cap pruning / `StorageSettings` / `stats` + `clear_all`).
+  - `draftback-macos`: **7/7** (`is_secure_role`, `needs_manual_accessibility`, `is_code_editor`, `is_text_input_role`, `is_hardware_key_event`, `map_keycode_to_input`, `app_icon_png_bytes` < 32 KiB).
+  - `draftback-app`: **4/4** (`encode_base64`, `parse_decode_mode`, `record_to_dto` Raw/Telex re-decoding, `BoundedIconCache` eviction).
 - **Live macOS verification**:
   - `draftback status`: `accessibility: true, input_monitoring: true`.
-  - `draftback history` & `draftback prune`: initialized OS Keychain key + SQLCipher `drafts.db` + FTS5 schema cleanly (`no drafts saved yet`, `pruned drafts: expired=0, over_quota=0`).
+  - `draftback history` & `draftback prune`: initialized OS Keychain key + SQLCipher `drafts.db` + FTS5 schema cleanly.
+  - Automated E2E (`draftback watch` + `TextEdit` + `orca computer`): captured `"xin chào draftback e2e"` via `[ax]`, persisted to encrypted SQLCipher `drafts.db`, verified in `draftback history 5` and `draftback search "draftback"`.
   - `draftback watch --debug --telex`: verified live `[ax]` capture in Apple Notes (`AXTextArea`) and Sublime Text Save dialog (`AXTextField`), and verified live `[fallback/telex]` capture in Sublime Text main editor (`kCGHIDEventTap`).
 
 ## Resolved Bugs & Findings
@@ -31,3 +33,11 @@
 
 5. **Automated GUI testing via `orca computer`**
    - *Finding*: `orca computer` operates in the background (`AXReplaceSelection` and `CGEventPostToPid`), so target windows stay behind the foreground app and synthetic keystrokes bypass `kCGHIDEventTap`. Live HID fallback verification requires physical keystrokes.
+
+6. **Sublime Text 1-letter fragmentation & VS Code full-file AX dumps**
+   - *Cause*: Sublime Text untitled tabs mutate `window_title` on every keystroke, causing `KeystrokeBuffer` and `DraftStore` to split each character into a separate draft; VS Code (`AXManualAccessibility`) virtualizes/updates `AXValue` and window titles (`5 problems in this file`), dumping entire source files (< 64 KiB).
+   - *Fix*: Updated `KeystrokeBuffer`, `DraftDebouncer`, and `DraftStore` to merge same-app sessions across dynamic `window_title` changes (concatenating fallback raw keys and re-decoding Telex), skipped whitespace-only flushes (bare Enter), and routed code editors (`is_code_editor` in `draftback-macos`) to keystroke fallback only.
+
+7. **1.02 GiB RAM usage in `draftback-app`**
+   - *Cause*: Background capture thread lacked `objc2::rc::autoreleasepool` (leaking ObjC objects 20×/s), `NSImage::TIFFRepresentation()` dumped full 1024×1024 `.icns` bitmaps and repeated them 60× per `search_drafts` IPC call (`Malloc Large (empty): 550.3M`, `owned unmapped: 234.9M`), and each 100ms tick polled `inspect_focus` + `capture_snapshot` twice.
+   - *Fix*: Wrapped AppKit calls in `autoreleasepool`, switched `app_icon_png_bytes` to 32×32 `CGImageForProposedRect_context_hints` PNG (< 32 KiB), moved icons to a deduplicated `get_app_icon` IPC + JS `iconCache`, and unified polling into single-pass `MacOsCapture::poll_once` at 250ms.
