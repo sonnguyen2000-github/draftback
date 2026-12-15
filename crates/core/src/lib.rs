@@ -6,7 +6,8 @@ pub mod vietnamese;
 use std::fmt;
 
 pub use storage::{
-    DraftRecord, DraftStore, NewDraft, PruneStats, RetentionConfig, StorageError, default_db_path,
+    DraftRecord, DraftStore, NewDraft, PruneStats, RetentionConfig, StorageError, StorageSettings,
+    StorageStats, default_db_path, default_settings_path, load_settings, save_settings,
 };
 pub use vietnamese::{DecodeMode, KeyInput, KeystrokeBuffer, decode_vietnamese};
 
@@ -160,11 +161,20 @@ impl DraftDebouncer {
     ) -> Option<CaptureEvent> {
         let mut flushed = None;
 
-        if let Some(prev) = self.pending.as_ref()
+        if let Some(prev) = self.pending.as_mut()
             && prev.context != context
         {
-            flushed = self.flush_now(now_ms);
-            self.pending = None;
+            let same_app = prev.context.app_name == context.app_name
+                && prev.context.bundle_id == context.bundle_id;
+            let same_doc_edit = prev.dirty
+                && (text.starts_with(&prev.last_observed) || prev.last_observed.starts_with(&text));
+
+            if same_app && same_doc_edit {
+                prev.context.window_title = context.window_title.clone();
+            } else {
+                flushed = self.flush_now(now_ms);
+                self.pending = None;
+            }
         }
 
         match self.pending.as_mut() {

@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use directories::ProjectDirs;
 use rand::RngCore;
 use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
 
 use crate::AppContext;
 
@@ -83,16 +84,76 @@ pub struct DraftRecord {
 }
 
 /// Summary of rows deleted during a `prune` pass.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
 pub struct PruneStats {
     pub expired_deleted: usize,
     pub cap_deleted: usize,
+}
+
+/// User-configurable storage, retention, and RAM/cache limits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StorageSettings {
+    pub ttl_hours: u64,
+    pub max_disk_mb: usize,
+    pub max_ram_cache_mb: usize,
+}
+
+impl Default for StorageSettings {
+    fn default() -> Self {
+        Self {
+            ttl_hours: 48,
+            max_disk_mb: 50,
+            max_ram_cache_mb: 16,
+        }
+    }
+}
+
+impl StorageSettings {
+    /// Clamps all fields to safe operating bounds.
+    pub fn sanitized(self) -> Self {
+        Self {
+            ttl_hours: self.ttl_hours.clamp(1, 720),
+            max_disk_mb: self.max_disk_mb.clamp(1, 1024),
+            max_ram_cache_mb: self.max_ram_cache_mb.clamp(2, 256),
+        }
+    }
+
+    /// Converts into `RetentionConfig`.
+    pub fn to_retention_config(self) -> RetentionConfig {
+        let s = self.sanitized();
+        RetentionConfig {
+            ttl_ms: s.ttl_hours.saturating_mul(60 * 60 * 1000),
+            max_total_bytes: s.max_disk_mb.saturating_mul(1024 * 1024),
+            session_merge_window_ms: RetentionConfig::default().session_merge_window_ms,
+        }
+    }
+
+    /// Returns the SQLite page cache budget in KiB (half of `max_ram_cache_mb`).
+    pub fn sqlite_cache_kb(self) -> usize {
+        let s = self.sanitized();
+        (s.max_ram_cache_mb * 1024 / 2).max(1024)
+    }
+
+    /// Returns the in-memory icon cache byte budget (quarter of `max_ram_cache_mb`).
+    pub fn icon_cache_max_bytes(self) -> usize {
+        let s = self.sanitized();
+        (s.max_ram_cache_mb * 1024 * 1024 / 4).max(512 * 1024)
+    }
+}
+
+/// Live storage usage summary for `DraftStore`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+pub struct StorageStats {
+    pub draft_count: usize,
+    pub total_text_bytes: usize,
+    pub db_file_bytes: u64,
 }
 
 /// Encrypted SQLite + FTS5 draft store.
 pub struct DraftStore {
     conn: Connection,
     retention: RetentionConfig,
+    db_path: Option<PathBuf>,
 }
 
 impl DraftStore {
@@ -102,14 +163,15 @@ impl DraftStore {
         hex_key: &str,
         retention: RetentionConfig,
     ) -> Result<Self, StorageError> {
-        let conn = Connection::open(path.as_ref())?;
-        Self::init_connection(conn, hex_key, retention)
+        let path_buf = path.as_ref().to_path_buf();
+        let conn = Connection::open(&path_buf)?;
+        Self::init_connection(conn, hex_key, retention, Some(path_buf))
     }
 
     /// Opens an encrypted in-memory database (primarily for tests).
     pub fn open_in_memory(hex_key: &str, retention: RetentionConfig) -> Result<Self, StorageError> {
         let conn = Connection::open_in_memory()?;
-        Self::init_connection(conn, hex_key, retention)
+        Self::init_connection(conn, hex_key, retention, None)
     }
 
     /// Opens the default per-user database using a key stored in the OS Keychain.
@@ -123,6 +185,7 @@ impl DraftStore {
         conn: Connection,
         hex_key: &str,
         retention: RetentionConfig,
+        db_path: Option<PathBuf>,
     ) -> Result<Self, StorageError> {
         if !is_valid_hex_key(hex_key) {
             return Err(StorageError::InvalidKey);
@@ -182,7 +245,56 @@ impl DraftStore {
              END;",
         )?;
 
-        Ok(Self { conn, retention })
+        Ok(Self {
+            conn,
+            retention,
+            db_path,
+        })
+    }
+
+    /// Updates the active retention policy in place.
+    pub fn set_retention(&mut self, retention: RetentionConfig) {
+        self.retention = retention;
+    }
+
+    /// Sets SQLite's in-memory page cache limit in KiB (`PRAGMA cache_size = -<kb>`).
+    pub fn set_sqlite_cache_kb(&self, cache_kb: usize) -> Result<(), StorageError> {
+        let kb = i64::try_from(cache_kb.max(256)).unwrap_or(i64::MAX);
+        self.conn.pragma_update(None, "cache_size", -kb)?;
+        Ok(())
+    }
+
+    /// Returns current draft count, total stored text bytes, and on-disk DB + WAL size.
+    pub fn stats(&self) -> Result<StorageStats, StorageError> {
+        let (count_i64, bytes_i64): (i64, i64) = self.conn.query_row(
+            "SELECT COUNT(*), COALESCE(SUM(byte_len), 0) FROM drafts",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+
+        let db_file_bytes = match self.db_path.as_ref() {
+            Some(path) => {
+                let main_len = fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+                let mut wal_os = path.as_os_str().to_os_string();
+                wal_os.push("-wal");
+                let wal_len = fs::metadata(PathBuf::from(wal_os)).map(|m| m.len()).unwrap_or(0);
+                main_len.saturating_add(wal_len)
+            }
+            None => 0,
+        };
+
+        Ok(StorageStats {
+            draft_count: usize::try_from(count_i64.max(0)).unwrap_or(0),
+            total_text_bytes: usize::try_from(bytes_i64.max(0)).unwrap_or(0),
+            db_file_bytes,
+        })
+    }
+
+    /// Deletes all saved drafts and checkpoints the WAL file.
+    pub fn clear_all(&mut self) -> Result<usize, StorageError> {
+        let deleted = self.conn.execute("DELETE FROM drafts", [])?;
+        let _ = self.conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+        Ok(deleted)
     }
 
     /// Saves a draft, merging into an active session row within `session_merge_window_ms`.
@@ -190,48 +302,73 @@ impl DraftStore {
         let cutoff = draft
             .timestamp_ms
             .saturating_sub(self.retention.session_merge_window_ms);
+        let cutoff_i64 = i64::try_from(cutoff).unwrap_or(i64::MAX);
 
-        let existing: Option<(i64, String, String)> = self
-            .conn
-            .query_row(
-                "SELECT id, raw_text, decoded_text
-                 FROM drafts
-                 WHERE app_name = ?1
-                   AND bundle_id IS ?2
-                   AND window_title IS ?3
-                   AND source = ?4
-                   AND updated_at_ms >= ?5
-                 ORDER BY updated_at_ms DESC, id DESC
-                 LIMIT 1",
-                params![
-                    draft.context.app_name,
-                    draft.context.bundle_id,
-                    draft.context.window_title,
-                    draft.source,
-                    i64::try_from(cutoff).unwrap_or(i64::MAX),
-                ],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .optional()?;
+        let existing: Option<(i64, String, String)> = if draft.source == "fallback" {
+            // Fallback apps (e.g., Sublime Text untitled tabs) often mutate `window_title`
+            // on every keystroke, so match active fallback sessions by app + bundle_id.
+            self.conn
+                .query_row(
+                    "SELECT id, raw_text, decoded_text
+                     FROM drafts
+                     WHERE app_name = ?1
+                       AND bundle_id IS ?2
+                       AND source = 'fallback'
+                       AND updated_at_ms >= ?3
+                     ORDER BY updated_at_ms DESC, id DESC
+                     LIMIT 1",
+                    params![draft.context.app_name, draft.context.bundle_id, cutoff_i64],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                )
+                .optional()?
+        } else {
+            self.conn
+                .query_row(
+                    "SELECT id, raw_text, decoded_text
+                     FROM drafts
+                     WHERE app_name = ?1
+                       AND bundle_id IS ?2
+                       AND window_title IS ?3
+                       AND source = ?4
+                       AND updated_at_ms >= ?5
+                     ORDER BY updated_at_ms DESC, id DESC
+                     LIMIT 1",
+                    params![
+                        draft.context.app_name,
+                        draft.context.bundle_id,
+                        draft.context.window_title,
+                        draft.source,
+                        cutoff_i64,
+                    ],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                )
+                .optional()?
+        };
 
         let ts = i64::try_from(draft.timestamp_ms).unwrap_or(i64::MAX);
 
-        if let Some((id, prev_raw, prev_decoded)) = existing {
+        if let Some((id, prev_raw, _prev_decoded)) = existing {
             let (new_raw, new_decoded) = if draft.source == "ax" {
                 (draft.raw_text, draft.decoded_text)
             } else {
-                (
-                    join_non_empty(&prev_raw, &draft.raw_text),
-                    join_non_empty(&prev_decoded, &draft.decoded_text),
-                )
+                let merged_raw = format!("{prev_raw}{}", draft.raw_text);
+                let redecoded = crate::decode_vietnamese(&merged_raw, crate::DecodeMode::Telex);
+                (merged_raw, redecoded)
             };
             let byte_len = i64::try_from(new_raw.len().max(new_decoded.len())).unwrap_or(i64::MAX);
 
             self.conn.execute(
                 "UPDATE drafts
-                 SET raw_text = ?1, decoded_text = ?2, byte_len = ?3, updated_at_ms = ?4
-                 WHERE id = ?5",
-                params![new_raw, new_decoded, byte_len, ts, id],
+                 SET window_title = ?1, raw_text = ?2, decoded_text = ?3, byte_len = ?4, updated_at_ms = ?5
+                 WHERE id = ?6",
+                params![
+                    draft.context.window_title,
+                    new_raw,
+                    new_decoded,
+                    byte_len,
+                    ts,
+                    id
+                ],
             )?;
             Ok(id)
         } else {
@@ -288,6 +425,10 @@ impl DraftStore {
                 .execute("DELETE FROM drafts WHERE id = ?1", params![id])?;
             total_bytes = total_bytes.saturating_sub(row_bytes);
             cap_deleted += 1;
+        }
+
+        if expired_deleted > 0 || cap_deleted > 0 {
+            let _ = self.conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
         }
 
         Ok(PruneStats {
@@ -349,16 +490,6 @@ fn row_to_record(row: &rusqlite::Row<'_>) -> rusqlite::Result<DraftRecord> {
     })
 }
 
-fn join_non_empty(prev: &str, next: &str) -> String {
-    if prev.is_empty() {
-        next.to_string()
-    } else if next.is_empty() {
-        prev.to_string()
-    } else {
-        format!("{prev}\n{next}")
-    }
-}
-
 fn sanitize_fts_query(raw: &str) -> Option<String> {
     let tokens: Vec<String> = raw
         .split_whitespace()
@@ -392,6 +523,36 @@ pub fn default_db_path() -> Result<PathBuf, StorageError> {
     }
 
     Ok(data_dir.join("drafts.db"))
+}
+
+/// Returns the default per-user settings JSON path (`settings.json`).
+pub fn default_settings_path() -> Result<PathBuf, StorageError> {
+    let dirs = ProjectDirs::from("com", "draftback", "draftback")
+        .ok_or_else(|| StorageError::Io("cannot resolve user data directory".to_string()))?;
+    let data_dir = dirs.data_local_dir();
+    fs::create_dir_all(data_dir).map_err(|e| StorageError::Io(e.to_string()))?;
+    Ok(data_dir.join("settings.json"))
+}
+
+/// Loads `StorageSettings` from `path`, falling back to defaults if missing or invalid.
+pub fn load_settings(path: &Path) -> StorageSettings {
+    let Ok(raw) = fs::read_to_string(path) else {
+        return StorageSettings::default();
+    };
+    serde_json::from_str::<StorageSettings>(&raw)
+        .map(StorageSettings::sanitized)
+        .unwrap_or_default()
+}
+
+/// Persists `StorageSettings` (sanitized) to `path` as formatted JSON.
+pub fn save_settings(path: &Path, settings: &StorageSettings) -> Result<(), StorageError> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| StorageError::Io(e.to_string()))?;
+    }
+    let sanitized = settings.sanitized();
+    let json =
+        serde_json::to_string_pretty(&sanitized).map_err(|e| StorageError::Io(e.to_string()))?;
+    fs::write(path, json).map_err(|e| StorageError::Io(e.to_string()))
 }
 
 /// Generates a random 256-bit key encoded as 64 lowercase hex characters.
@@ -431,7 +592,10 @@ mod tests {
     use std::path::PathBuf;
     use std::time::{SystemTime, UNIX_EPOCH};
 
-    use super::{DraftStore, NewDraft, PruneStats, RetentionConfig, StorageError, generate_hex_key};
+    use super::{
+        DraftStore, NewDraft, PruneStats, RetentionConfig, StorageError, StorageSettings,
+        generate_hex_key, load_settings, save_settings,
+    };
     use crate::AppContext;
 
     fn ctx(app: &str, title: Option<&str>) -> AppContext {
@@ -522,22 +686,21 @@ mod tests {
             .unwrap();
         assert_eq!(id1, id2);
 
-        let sublime = ctx("Sublime Text", Some("scratch"));
         let f1 = store
             .save_draft(NewDraft {
-                context: sublime.clone(),
+                context: ctx("Sublime Text", Some("khi chưa ")),
                 source: "fallback".to_string(),
-                raw_text: "dong 1".to_string(),
-                decoded_text: "dòng 1".to_string(),
+                raw_text: "khi chuwa ".to_string(),
+                decoded_text: "khi chưa ".to_string(),
                 timestamp_ms: 4_000,
             })
             .unwrap();
         let f2 = store
             .save_draft(NewDraft {
-                context: sublime.clone(),
+                context: ctx("Sublime Text", Some("khi chưa có từng")),
                 source: "fallback".to_string(),
-                raw_text: "dong 2".to_string(),
-                decoded_text: "dòng 2".to_string(),
+                raw_text: "cos tuwngf".to_string(),
+                decoded_text: "có từng".to_string(),
                 timestamp_ms: 6_000,
             })
             .unwrap();
@@ -546,7 +709,7 @@ mod tests {
         // Outside the 5s merge window -> new row
         let f3 = store
             .save_draft(NewDraft {
-                context: sublime,
+                context: ctx("Sublime Text", Some("phien moi")),
                 source: "fallback".to_string(),
                 raw_text: "phien moi".to_string(),
                 decoded_text: "phiên mới".to_string(),
@@ -558,7 +721,8 @@ mod tests {
         let rows = store.recent(10).unwrap();
         assert_eq!(rows.len(), 3);
         assert_eq!(rows[0].decoded_text, "phiên mới");
-        assert_eq!(rows[1].decoded_text, "dòng 1\ndòng 2");
+        assert_eq!(rows[1].decoded_text, "khi chưa có từng");
+        assert_eq!(rows[1].context.window_title.as_deref(), Some("khi chưa có từng"));
         assert_eq!(rows[2].decoded_text, "hello world");
     }
 
@@ -646,5 +810,52 @@ mod tests {
         let remaining = store.recent(10).unwrap();
         assert_eq!(remaining.len(), 1);
         assert_eq!(remaining[0].decoded_text, "abcdefghij");
+    }
+
+    #[test]
+    fn settings_clamp_and_roundtrip_json() {
+        let path = temp_db_path("settings_json");
+        let extreme = StorageSettings {
+            ttl_hours: 0,
+            max_disk_mb: 99_999,
+            max_ram_cache_mb: 1,
+        };
+        save_settings(&path, &extreme).expect("save settings");
+        let loaded = load_settings(&path);
+        assert_eq!(
+            loaded,
+            StorageSettings {
+                ttl_hours: 1,
+                max_disk_mb: 1024,
+                max_ram_cache_mb: 2,
+            }
+        );
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn store_stats_and_clear_all() {
+        let key = generate_hex_key();
+        let mut store =
+            DraftStore::open_in_memory(&key, RetentionConfig::default()).expect("open memory store");
+        store.set_sqlite_cache_kb(2048).expect("set cache_size");
+
+        store
+            .save_draft(NewDraft {
+                context: ctx("Notes", Some("1")),
+                source: "ax".to_string(),
+                raw_text: "hello".to_string(),
+                decoded_text: "hello".to_string(),
+                timestamp_ms: 1_000,
+            })
+            .unwrap();
+
+        let stats = store.stats().unwrap();
+        assert_eq!(stats.draft_count, 1);
+        assert_eq!(stats.total_text_bytes, 5);
+
+        let cleared = store.clear_all().unwrap();
+        assert_eq!(cleared, 1);
+        assert_eq!(store.stats().unwrap().draft_count, 0);
     }
 }

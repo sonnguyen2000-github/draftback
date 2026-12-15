@@ -84,7 +84,9 @@ impl KeystrokeBuffer {
         }
     }
 
-    /// Pushes a keystroke for `context`, returning a flushed event if `context` changed.
+    /// Pushes a keystroke for `context`, returning a flushed event only when the
+    /// active application (`app_name` / `bundle_id`) changes. Dynamic `window_title`
+    /// updates within the same app update the tracked title in place.
     pub fn push_key(
         &mut self,
         context: AppContext,
@@ -92,8 +94,14 @@ impl KeystrokeBuffer {
         now_ms: u64,
     ) -> Option<CaptureEvent> {
         let mut flushed = None;
-        if self.context.as_ref() != Some(&context) {
-            flushed = self.flush_now(now_ms);
+        if let Some(prev) = self.context.as_mut() {
+            if prev.app_name != context.app_name || prev.bundle_id != context.bundle_id {
+                flushed = self.flush_now(now_ms);
+                self.context = Some(context);
+            } else if prev.window_title != context.window_title {
+                prev.window_title = context.window_title;
+            }
+        } else {
             self.context = Some(context);
         }
 
@@ -128,9 +136,10 @@ impl KeystrokeBuffer {
         }
     }
 
-    /// Immediately flushes any non-empty buffered keystrokes.
+    /// Immediately flushes any non-whitespace buffered keystrokes.
     pub fn flush_now(&mut self, now_ms: u64) -> Option<CaptureEvent> {
-        if self.text.is_empty() {
+        if self.text.trim().is_empty() {
+            self.text.clear();
             return None;
         }
         let context = self.context.clone()?;
@@ -232,6 +241,37 @@ mod tests {
                 text: "b".to_string(),
                 timestamp_ms: 3300,
             })
+        );
+    }
+
+    #[test]
+    fn keystroke_buffer_does_not_split_on_dynamic_window_title() {
+        let mut buf = KeystrokeBuffer::new(1200, 1024);
+        let typed = "khi chua cos tuwngf";
+        let mut running_title = String::new();
+
+        for (idx, ch) in typed.chars().enumerate() {
+            running_title.push(ch);
+            let ctx = AppContext {
+                app_name: "Sublime Text".to_string(),
+                bundle_id: Some("com.sublimetext.4".to_string()),
+                window_title: Some(running_title.clone()),
+            };
+            assert!(buf.push_key(ctx, KeyInput::Char(ch), 1000 + idx as u64 * 50).is_none());
+        }
+
+        let flushed = buf.flush_due(5000).expect("should flush once after idle");
+        assert_eq!(
+            flushed,
+            CaptureEvent::TextSnapshot {
+                context: AppContext {
+                    app_name: "Sublime Text".to_string(),
+                    bundle_id: Some("com.sublimetext.4".to_string()),
+                    window_title: Some(typed.to_string()),
+                },
+                text: typed.to_string(),
+                timestamp_ms: 5000,
+            }
         );
     }
 }
