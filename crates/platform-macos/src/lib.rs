@@ -13,6 +13,7 @@ use draftback_core::{
 };
 
 pub use event_tap::{HardwareKeyEvent, KeystrokeTapHandle};
+pub use workspace::app_icon_png_bytes;
 
 use crate::ax_ffi::{
     AxElement, ax_is_process_trusted, ax_is_process_trusted_with_prompt,
@@ -32,6 +33,16 @@ pub struct FocusDiagnostics {
     pub value_settable: bool,
     pub has_string_value: bool,
     pub blocked_by_privacy: bool,
+}
+
+/// Result of a single-pass focus + snapshot poll on macOS.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CaptureStep {
+    None,
+    SelfApp,
+    Blocked,
+    Snapshot(CaptureEvent),
+    FallbackContext(AppContext),
 }
 
 /// macOS Accessibility and Input Monitoring capture backend.
@@ -54,6 +65,74 @@ impl MacOsCapture {
     /// Starts the hardware `CGEventTap` fallback listener for non-AX controls.
     pub fn start_keystroke_tap(&self, debug: bool) -> Result<KeystrokeTapHandle, CaptureError> {
         event_tap::start_keystroke_tap(debug)
+    }
+
+    /// Performs a single-pass focus check and AX snapshot read without duplicate FFI calls.
+    pub fn poll_once(
+        &self,
+        privacy: &PrivacyConfig,
+        self_pid: i32,
+    ) -> Result<CaptureStep, CaptureError> {
+        if !ax_is_process_trusted() {
+            return Err(CaptureError::PermissionDenied);
+        }
+
+        let Some((app_el, app)) = resolve_focused_app() else {
+            return Ok(CaptureStep::None);
+        };
+
+        if app.pid == self_pid || app.bundle_id.as_deref() == Some("com.draftback.app") {
+            return Ok(CaptureStep::SelfApp);
+        }
+
+        if !privacy.is_allowed(app.bundle_id.as_deref(), false) {
+            return Ok(CaptureStep::Blocked);
+        }
+
+        let window_title = app_el
+            .copy_element_attribute("AXFocusedWindow")
+            .and_then(|win| win.copy_string_attribute("AXTitle"));
+
+        let context = AppContext {
+            app_name: app.app_name.clone(),
+            bundle_id: app.bundle_id.clone(),
+            window_title,
+        };
+
+        if is_code_editor(app.bundle_id.as_deref()) {
+            return Ok(CaptureStep::FallbackContext(context));
+        }
+
+        self.ensure_manual_accessibility(&app_el, &app)?;
+
+        let focused_el = app_el
+            .copy_element_attribute("AXFocusedUIElement")
+            .or_else(|| AxElement::system_wide()?.copy_element_attribute("AXFocusedUIElement"));
+        let Some(focused_el) = focused_el else {
+            return Ok(CaptureStep::FallbackContext(context));
+        };
+
+        let role = focused_el.copy_string_attribute("AXRole");
+        let subrole = focused_el.copy_string_attribute("AXSubrole");
+        let is_secure = is_secure_role(role.as_deref(), subrole.as_deref());
+
+        if !privacy.is_allowed(app.bundle_id.as_deref(), is_secure) {
+            return Ok(CaptureStep::Blocked);
+        }
+
+        if !is_text_input_role(role.as_deref()) && !focused_el.is_attribute_settable("AXValue") {
+            return Ok(CaptureStep::FallbackContext(context));
+        }
+
+        let Some(text) = focused_el.copy_string_attribute("AXValue") else {
+            return Ok(CaptureStep::FallbackContext(context));
+        };
+
+        Ok(CaptureStep::Snapshot(CaptureEvent::TextSnapshot {
+            context,
+            text,
+            timestamp_ms: current_timestamp_ms(),
+        }))
     }
 
     /// Inspects the currently focused app and element without returning text content.
@@ -174,6 +253,12 @@ impl PlatformCapture for MacOsCapture {
             return Ok(None);
         }
 
+        // Code editors expose entire open source files via AXValue; route them to
+        // keystroke fallback so opening/scrolling files stores 0 bytes and only typed edits are kept.
+        if is_code_editor(app.bundle_id.as_deref()) {
+            return Ok(None);
+        }
+
         self.ensure_manual_accessibility(&app_el, &app)?;
 
         let focused_el = app_el
@@ -253,6 +338,26 @@ fn current_timestamp_ms() -> u64 {
         .unwrap_or(0)
 }
 
+/// Returns `true` for code editors/IDEs that should use keystroke fallback instead of full-file `AXValue` dumps.
+pub fn is_code_editor(bundle_id: Option<&str>) -> bool {
+    let Some(id) = bundle_id else {
+        return false;
+    };
+
+    const CODE_EDITOR_BUNDLES: &[&str] = &[
+        "com.microsoft.VSCode",
+        "com.microsoft.VSCodeInsiders",
+        "com.todesktop.230313mzl4w4u92",
+        "com.sublimetext.4",
+        "com.sublimetext.3",
+        "dev.zed.Zed",
+        "com.apple.dt.Xcode",
+        "com.vscodium",
+    ];
+
+    CODE_EDITOR_BUNDLES.contains(&id) || id.starts_with("com.jetbrains.")
+}
+
 /// Returns `true` for Chromium/Electron apps that require `AXManualAccessibility`.
 pub fn needs_manual_accessibility(bundle_id: Option<&str>) -> bool {
     let Some(id) = bundle_id else {
@@ -296,7 +401,30 @@ pub fn is_text_input_role(role: Option<&str>) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_secure_role, is_text_input_role, needs_manual_accessibility};
+    use super::{
+        app_icon_png_bytes, is_code_editor, is_secure_role, is_text_input_role,
+        needs_manual_accessibility,
+    };
+
+    #[test]
+    fn fetches_notes_app_icon_png() {
+        let png = app_icon_png_bytes("com.apple.Notes").expect("Notes app icon should exist");
+        assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
+        assert!(
+            png.len() < 32 * 1024,
+            "expected compact 32x32 PNG (<32 KiB), got {} bytes",
+            png.len()
+        );
+    }
+
+    #[test]
+    fn detects_code_editor_bundle_ids() {
+        assert!(is_code_editor(Some("com.microsoft.VSCode")));
+        assert!(is_code_editor(Some("com.sublimetext.4")));
+        assert!(is_code_editor(Some("com.jetbrains.intellij")));
+        assert!(!is_code_editor(Some("com.apple.Notes")));
+        assert!(!is_code_editor(None));
+    }
 
     #[test]
     fn detects_secure_text_field_in_role_or_subrole() {
