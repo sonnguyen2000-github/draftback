@@ -1,0 +1,49 @@
+# `draftback` — Architecture, Plan & File Index
+
+## Goal & Architecture
+
+100% offline, open-source desktop draft-recovery daemon written in Rust (**macOS first**, structured for Windows/Linux expansion). Recovers unsaved or unsubmitted input within a configurable retention window (24h–48h, capped by RAM/disk budget).
+
+- **Hybrid Capture**:
+  1. **Primary (`AXValue` snapshots)**: Poll on 100ms, debounce 1.2s, flush immediately on app/window focus change. Enable `AXManualAccessibility = true` once per PID for Chromium/Electron apps. Use **baseline-on-focus** so read-only viewing emits nothing, and cap oversized documents at 64 KiB around the edited region.
+  2. **Fallback (`CGEventTap` + `vi` decoder)**: Listen-only `kCGHIDEventTap` (falling back to `kCGSessionEventTap`) captures physical keystrokes, filters out synthetic IME events (`source_pid != 0`) and `Command`/`Control` shortcuts, and decodes offline in `Raw` / `Telex` / `Vni` modes via `vi`.
+- **Privacy & Security**:
+  - Skip `AXSecureTextField` (role/subrole) and denylisted bundle IDs (`1Password`, `Bitwarden`, `Keychain Access`) before reading `AXValue` or buffering fallback keys.
+  - Planned storage: SQLite + FTS5 + SQLCipher with encryption key in OS Keychain (`keyring`) and automatic TTL/disk-cap pruning.
+
+## File Index
+
+| Path | Responsibility |
+| --- | --- |
+| [Cargo.toml](file:///Volumes/T7/draftback/Cargo.toml) | Workspace manifest (`edition = "2024"`, `resolver = "3"`) |
+| [AGENTS.md](file:///Volumes/T7/draftback/AGENTS.md) | Always-loaded invariants, doc pointers, and agent skill config |
+| [docs/plan.md](file:///Volumes/T7/draftback/docs/plan.md) | Architecture, roadmap (done/todo), backlog, and file index |
+| [docs/log.md](file:///Volumes/T7/draftback/docs/log.md) | Verification runs, test results, and resolved bugs/gotchas |
+| [crates/core/src/lib.rs](file:///Volumes/T7/draftback/crates/core/src/lib.rs) | `AppContext`, `CaptureEvent`, `PrivacyConfig`, `PlatformCapture`, `DraftDebouncer` |
+| [crates/core/src/storage.rs](file:///Volumes/T7/draftback/crates/core/src/storage.rs) | `DraftStore` (SQLite + FTS5 + SQLCipher), `keyring` key management, session upsert, `prune` |
+| [crates/core/src/vietnamese.rs](file:///Volumes/T7/draftback/crates/core/src/vietnamese.rs) | `DecodeMode` (`Raw`/`Telex`/`Vni`), `decode_vietnamese`, `KeyInput`, `KeystrokeBuffer` |
+| [crates/platform-macos/src/lib.rs](file:///Volumes/T7/draftback/crates/platform-macos/src/lib.rs) | `MacOsCapture`, `FocusDiagnostics`, `inspect_focus`, `AXManualAccessibility` |
+| [crates/platform-macos/src/ax_ffi.rs](file:///Volumes/T7/draftback/crates/platform-macos/src/ax_ffi.rs) | Safe RAII CoreFoundation/ApplicationServices FFI + `frontmost_pid_from_window_list` |
+| [crates/platform-macos/src/workspace.rs](file:///Volumes/T7/draftback/crates/platform-macos/src/workspace.rs) | `NSRunningApplication` / `NSWorkspace` app metadata lookup |
+| [crates/platform-macos/src/event_tap.rs](file:///Volumes/T7/draftback/crates/platform-macos/src/event_tap.rs) | `CGEventTap` (`kCGHIDEventTap` -> `kCGSessionEventTap`) + hardware key filtering |
+| [crates/cli/src/main.rs](file:///Volumes/T7/draftback/crates/cli/src/main.rs) | `draftback` CLI (`status`, `prompt`, `snapshot`, `watch`, `history`, `search`, `prune`, `--debug`, `--telex`/`--vni`/`--raw`) |
+
+## Roadmap & Status
+
+- [x] **Step 0 — Workspace scaffold** (`f32481f`): Rust workspace (`core`, `platform-macos`, `cli`), `.gitignore`, `README.md`.
+- [x] **Step 1 — macOS Accessibility POC** (`6941b8f`, `276d5c9`, `2891148`): Real `AXIsProcessTrusted` + `CGPreflightListenEventAccess`, live frontmost app resolution, `AXSecureTextField` + denylist filtering, `AXManualAccessibility`, `DraftDebouncer` with baseline-on-focus + 64 KiB edit-window cap.
+- [x] **Step 2 — Keystroke Fallback & Vietnamese Decoding** (`6941b8f`, `276d5c9`, `2891148`): `CGEventTap` (`kCGHIDEventTap`), synthetic IME event filtering, offline `vi` Telex/VNI decoder, hybrid CLI `watch` (`[ax]` + `[fallback/telex|vni|raw]`).
+- [x] **Step 3 — Encrypted Storage & Retention (`draftback-core` + `draftback-cli`)**:
+  - SQLite + FTS5 + SQLCipher (`bundled-sqlcipher-vendored-openssl`) encrypted local store (`DraftStore`).
+  - OS Keychain key management via `keyring` (`com.draftback.daemon` / `db-encryption-key`).
+  - Session upsert (merges AX snapshots in place; appends fallback lines within 5 min window), TTL (48h) & disk-cap (50 MiB) pruning.
+  - CLI `watch` persistence + `history`, `search`, and `prune` subcommands.
+- [ ] **Step 4 — Desktop UI**:
+  - Tauri v2 menu bar / tray app + global hotkey quick search.
+  - Raw / Telex / VNI view toggle in search results.
+
+## Ideas & Backlog
+
+- **Per-app capture policy for code editors/IDEs**: allow configuring IDEs (VS Code, Cursor, Sublime, JetBrains) as `ignore` or `delta-only` (since they have hot-exit/Git), while keeping full snapshots for Browser/Chat/Notes.
+- **Dev code-signing helper**: script to sign local debug binaries with a stable self-signed cert so macOS TCC permissions persist across rebuilds.
+- **Cross-platform expansion**: add `crates/platform-windows` (UIAutomation + `SetWindowsHookEx`) implementing `PlatformCapture`.
