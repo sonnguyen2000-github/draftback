@@ -446,6 +446,7 @@ pub struct KeystrokeBuffer {
     max_bytes: usize,
     context: Option<AppContext>,
     text: String,
+    leading_backspaces: usize,
     last_key_ms: u64,
 }
 
@@ -456,6 +457,7 @@ impl KeystrokeBuffer {
             max_bytes,
             context: None,
             text: String::new(),
+            leading_backspaces: 0,
             last_key_ms: 0,
         }
     }
@@ -487,7 +489,9 @@ impl KeystrokeBuffer {
                 trim_leading_to_max_bytes(&mut self.text, self.max_bytes);
             }
             KeyInput::Backspace => {
-                self.text.pop();
+                if self.text.pop().is_none() {
+                    self.leading_backspaces += 1;
+                }
             }
             KeyInput::Enter => {
                 self.text.push('\n');
@@ -525,21 +529,29 @@ impl KeystrokeBuffer {
 
     /// Flushes the buffer if `debounce_ms` has elapsed since the last keystroke.
     pub fn flush_due(&mut self, now_ms: u64) -> Option<CaptureEvent> {
-        if !self.text.is_empty() && now_ms.saturating_sub(self.last_key_ms) >= self.debounce_ms {
+        if (!self.text.is_empty() || self.leading_backspaces > 0)
+            && now_ms.saturating_sub(self.last_key_ms) >= self.debounce_ms
+        {
             self.flush_now(now_ms)
         } else {
             None
         }
     }
 
-    /// Immediately flushes any non-whitespace buffered keystrokes.
+    /// Immediately flushes any non-whitespace buffered keystrokes or pending cross-flush backspaces.
     pub fn flush_now(&mut self, now_ms: u64) -> Option<CaptureEvent> {
-        if self.text.trim().is_empty() {
+        if self.leading_backspaces == 0 && self.text.trim().is_empty() {
             self.text.clear();
             return None;
         }
         let context = self.context.clone()?;
-        let text = std::mem::take(&mut self.text);
+        let bs = std::mem::take(&mut self.leading_backspaces);
+        let taken = std::mem::take(&mut self.text);
+        let text = if bs > 0 {
+            format!("{}{}", "\x08".repeat(bs), taken)
+        } else {
+            taken
+        };
         Some(CaptureEvent::TextSnapshot {
             context,
             text,
@@ -813,5 +825,35 @@ mod tests {
             ),
             "한글"
         );
+    }
+
+    #[test]
+    fn keystroke_buffer_emits_leading_backspaces_across_flush() {
+        let ctx = AppContext {
+            app_name: "Orca".to_string(),
+            bundle_id: Some("com.stablyai.orca".to_string()),
+            window_title: None,
+        };
+        let mut buf = KeystrokeBuffer::new(500, 1024);
+        assert!(buf.push_key(ctx.clone(), KeyInput::Char('m'), 1000).is_none());
+        assert!(buf.push_key(ctx.clone(), KeyInput::Char('d'), 1010).is_none());
+        assert!(buf.push_key(ctx.clone(), KeyInput::Char('g'), 1020).is_none());
+        assert!(buf.flush_due(1600).is_some());
+
+        for i in 0..3 {
+            assert!(
+                buf.push_key(ctx.clone(), KeyInput::Backspace, 2000 + i * 10)
+                    .is_none()
+            );
+        }
+        assert!(buf.push_key(ctx.clone(), KeyInput::Char('d'), 2030).is_none());
+        assert!(buf.push_key(ctx.clone(), KeyInput::Char('m'), 2040).is_none());
+        assert!(buf.push_key(ctx, KeyInput::Char('g'), 2050).is_none());
+
+        let ev = buf.flush_due(2600).expect("must flush cross-chunk backspace edit");
+        match ev {
+            CaptureEvent::TextSnapshot { text, .. } => assert_eq!(text, "\x08\x08\x08dmg"),
+            _ => panic!("expected TextSnapshot"),
+        }
     }
 }

@@ -74,6 +74,7 @@ struct ContentView: View {
             Divider()
             statusbar
         }
+        .padding(.top, 6)
         .toolbar {
             ToolbarItem(placement: .principal) {
                 Picker("", selection: $model.activeTab) {
@@ -418,8 +419,7 @@ struct ContentView: View {
             .controlSize(.small)
         }
         .padding(.horizontal, 16)
-        .padding(.top, 14)
-        .padding(.bottom, 8)
+        .padding(.vertical, 8)
         .background(Color.orange.opacity(0.12))
     }
 
@@ -449,8 +449,7 @@ struct ContentView: View {
             .controlSize(.small)
         }
         .padding(.horizontal, 16)
-        .padding(.top, 14)
-        .padding(.bottom, 8)
+        .padding(.vertical, 8)
         .background(Color.orange.opacity(0.12))
     }
 

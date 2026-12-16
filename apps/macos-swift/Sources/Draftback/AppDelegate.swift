@@ -23,6 +23,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var eventHandlerRef: EventHandlerRef?
 
     @objc func applicationDidFinishLaunching(_ notification: Notification) {
+        if handleDMGLifecycle() {
+            return
+        }
+
         model = DraftbackModel()
         model.onStatusChange = { [weak self] paused in
             self?.syncTrayStatus(paused: paused)
@@ -429,5 +433,74 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             0,
             &hotKeyRef
         )
+    }
+
+    /// Prompts to move to `/Applications` if launched from a mounted DMG,
+    /// or auto-ejects any mounted `Draftback` DMG once launched from `/Applications`.
+    private func handleDMGLifecycle() -> Bool {
+        let bundlePath = Bundle.main.bundlePath
+        guard bundlePath.hasSuffix(".app") else { return false }
+
+        if bundlePath.hasPrefix("/Volumes/") {
+            let alert = NSAlert()
+            alert.messageText = "Move Draftback to Applications?"
+            alert.informativeText = "Draftback works best from your Applications folder. Move it now and eject the installer disk image?"
+            alert.alertStyle = .informational
+            alert.addButton(withTitle: "Move to Applications")
+            alert.addButton(withTitle: "Not Now")
+            NSApp.activate(ignoringOtherApps: true)
+            if alert.runModal() == .alertFirstButtonReturn {
+                let targetPath = "/Applications/Draftback.app"
+                let fm = FileManager.default
+                do {
+                    if fm.fileExists(atPath: targetPath) {
+                        try fm.removeItem(atPath: targetPath)
+                    }
+                    try fm.copyItem(atPath: bundlePath, toPath: targetPath)
+                    let proc = Process()
+                    proc.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+                    proc.arguments = ["-n", targetPath]
+                    try proc.run()
+                    NSApp.terminate(nil)
+                    return true
+                } catch {
+                    NSLog("draftback: failed to move to Applications: \(error)")
+                }
+            }
+            return false
+        }
+
+        if bundlePath.hasPrefix("/Applications/")
+            || bundlePath.hasPrefix(NSHomeDirectory() + "/Applications/") {
+            ejectMountedDraftbackDMGs()
+        }
+        return false
+    }
+
+    private func ejectMountedDraftbackDMGs() {
+        DispatchQueue.global(qos: .utility).async {
+            let fm = FileManager.default
+            let volumesURL = URL(fileURLWithPath: "/Volumes", isDirectory: true)
+            guard let items = try? fm.contentsOfDirectory(
+                at: volumesURL,
+                includingPropertiesForKeys: nil,
+                options: [.skipsHiddenFiles]
+            ) else { return }
+
+            for volURL in items where volURL.lastPathComponent.hasPrefix("Draftback") {
+                let appInside = volURL.appendingPathComponent("Draftback.app")
+                guard fm.fileExists(atPath: appInside.path) else { continue }
+                do {
+                    try NSWorkspace.shared.unmountAndEjectDevice(at: volURL)
+                } catch {
+                    let proc = Process()
+                    proc.executableURL = URL(fileURLWithPath: "/usr/sbin/diskutil")
+                    proc.arguments = ["eject", volURL.path]
+                    proc.standardOutput = FileHandle.nullDevice
+                    proc.standardError = FileHandle.nullDevice
+                    try? proc.run()
+                }
+            }
+        }
     }
 }

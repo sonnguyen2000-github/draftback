@@ -466,8 +466,26 @@ impl DraftStore {
             )?;
             Ok(id)
         } else {
+            let leading_bs = draft.raw_text.bytes().take_while(|&b| b == 0x08).count();
+            let raw_text = if leading_bs > 0 {
+                draft.raw_text[leading_bs..].to_string()
+            } else {
+                draft.raw_text
+            };
+            if raw_text.trim().is_empty() {
+                return Ok(0);
+            }
+            let decoded_text = if leading_bs > 0 && draft.source == "fallback" {
+                crate::decode_fallback(
+                    &raw_text,
+                    crate::DecodeMode::Auto,
+                    draft.input_source_id.as_deref(),
+                )
+            } else {
+                draft.decoded_text
+            };
             let byte_len =
-                i64::try_from(draft.raw_text.len().max(draft.decoded_text.len())).unwrap_or(i64::MAX);
+                i64::try_from(raw_text.len().max(decoded_text.len())).unwrap_or(i64::MAX);
 
             self.conn.execute(
                 "INSERT INTO drafts (
@@ -479,8 +497,8 @@ impl DraftStore {
                     draft.context.bundle_id,
                     draft.context.window_title,
                     draft.source,
-                    draft.raw_text,
-                    draft.decoded_text,
+                    raw_text,
+                    decoded_text,
                     draft.input_source_id,
                     byte_len,
                     ts,
@@ -606,6 +624,15 @@ fn is_same_ax_draft_edit(prev: &str, next: &str) -> bool {
 }
 
 fn merge_fallback_raw(prev_raw: &str, next_raw: &str, gap_ms: u64) -> String {
+    let leading_bs = next_raw.bytes().take_while(|&b| b == 0x08).count();
+    if leading_bs > 0 {
+        let mut merged = prev_raw.to_string();
+        for _ in 0..leading_bs {
+            merged.pop();
+        }
+        merged.push_str(&next_raw[leading_bs..]);
+        return merged;
+    }
     if prev_raw.is_empty() {
         return next_raw.to_string();
     }
@@ -1142,5 +1169,52 @@ mod tests {
         let json = serde_json::to_string(&settings).unwrap();
         let parsed: StorageSettings = serde_json::from_str(&json).unwrap();
         assert_eq!(parsed.fallback_decoder, FallbackDecoderPreference::Korean);
+    }
+
+    #[test]
+    fn fallback_cross_flush_backspace_trims_previous_chars() {
+        let key = generate_hex_key();
+        let mut store = DraftStore::open_in_memory(&key, RetentionConfig::default()).unwrap();
+
+        store
+            .save_draft(NewDraft {
+                context: ctx("Orca", None),
+                source: "fallback".to_string(),
+                raw_text: "hello mdg".to_string(),
+                decoded_text: "hello mdg".to_string(),
+                input_source_id: Some("com.apple.keylayout.ABC".to_string()),
+                timestamp_ms: 1_000,
+            })
+            .unwrap();
+
+        store
+            .save_draft(NewDraft {
+                context: ctx("Orca", None),
+                source: "fallback".to_string(),
+                raw_text: "\x08\x08\x08dmg".to_string(),
+                decoded_text: "\x08\x08\x08dmg".to_string(),
+                input_source_id: Some("com.apple.keylayout.ABC".to_string()),
+                timestamp_ms: 5_000,
+            })
+            .unwrap();
+
+        let rows = store.recent(10).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].raw_text, "hello dmg");
+        assert_eq!(rows[0].decoded_text, "hello dmg");
+
+        store
+            .save_draft(NewDraft {
+                context: ctx("Orca", None),
+                source: "fallback".to_string(),
+                raw_text: "\x08\x08\x08\x08".to_string(),
+                decoded_text: "\x08\x08\x08\x08".to_string(),
+                input_source_id: Some("com.apple.keylayout.ABC".to_string()),
+                timestamp_ms: 6_000,
+            })
+            .unwrap();
+
+        let rows = store.recent(10).unwrap();
+        assert_eq!(rows[0].raw_text, "hello");
     }
 }
