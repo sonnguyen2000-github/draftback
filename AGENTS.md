@@ -14,6 +14,7 @@ Offline-first, open-source desktop draft-recovery daemon in Rust (macOS first, s
 
 - Ideas, architecture, step-by-step plan (done/todo), and file index: see `docs/plan.md`.
 - Test runs, verification results, and resolved bugs/gotchas: see `docs/log.md`.
+- A–Z agent & manual testing runbook: see `docs/testing.md`.
 
 ## Doc maintenance
 

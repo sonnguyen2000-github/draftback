@@ -19,6 +19,7 @@
 | [AGENTS.md](file:///Volumes/T7/draftback/AGENTS.md) | Always-loaded invariants, doc pointers, and agent skill config |
 | [docs/plan.md](file:///Volumes/T7/draftback/docs/plan.md) | Architecture, roadmap (done/todo), backlog, and file index |
 | [docs/log.md](file:///Volumes/T7/draftback/docs/log.md) | Verification runs, test results, and resolved bugs/gotchas |
+| [docs/testing.md](file:///Volumes/T7/draftback/docs/testing.md) | A–Z agent testing runbook and manual-only macOS checklist |
 | [crates/core/src/lib.rs](file:///Volumes/T7/draftback/crates/core/src/lib.rs) | `AppContext`, `CaptureEvent`, `PrivacyConfig`, `PlatformCapture`, `DraftDebouncer` |
 | [crates/core/src/storage.rs](file:///Volumes/T7/draftback/crates/core/src/storage.rs) | `DraftStore` (SQLite + FTS5 + SQLCipher), `keyring` key management, session upsert, `prune` |
 | [crates/core/src/vietnamese.rs](file:///Volumes/T7/draftback/crates/core/src/vietnamese.rs) | `DecodeMode` (`Raw`/`Telex`/`Vni`), `decode_vietnamese`, `KeyInput`, `KeystrokeBuffer` |

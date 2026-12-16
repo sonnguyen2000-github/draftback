@@ -3,8 +3,8 @@
 ## Latest Verification
 
 - **Build**: `cargo check --workspace` — passed (**0 warnings**).
-- **Unit tests**: `cargo test --workspace` — passed (**36/36**):
-  - `draftback-core`: **20/20** (`PrivacyConfig` rules, `DraftDebouncer` baseline-on-focus / debounce / context-switch / dynamic-title merge / 64 KiB cap / empty text, `decode_vietnamese` Raw/Telex/VNI, `KeystrokeBuffer` dynamic-title merge, and `DraftStore` SQLCipher encryption / session upsert + AX unrelated-input preservation / FTS5 Vietnamese search / TTL+cap pruning / `StorageSettings` / `stats` + `clear_all`).
+- **Unit tests**: `cargo test --workspace` — passed (**40/40**):
+  - `draftback-core`: **24/24** (`PrivacyConfig` rules, `DraftDebouncer` baseline-on-focus / debounce / context-switch / dynamic-title merge / clear-on-submit flush / 64 KiB cap / empty text, `decode_vietnamese` Raw/Telex/VNI, `KeystrokeBuffer` dynamic-title merge / `flush_if_app_changed`, `rescue_fast_submit_keys`, and `DraftStore` SQLCipher encryption / session upsert + AX unrelated-input preservation / FTS5 Vietnamese search / TTL+cap pruning / `StorageSettings` / `stats` + `clear_all`).
   - `draftback-macos`: **9/9** (`is_secure_role`, `needs_manual_accessibility`, `is_code_editor`, `is_terminal_app`, `is_terminal_element`, `prefers_keystroke_fallback`, `is_text_input_role`, `is_hardware_key_event`, `map_keycode_to_input`, `app_icon_png_bytes` < 32 KiB).
   - `draftback-app`: **7/7** (`encode_base64`, `parse_decode_mode`, `record_to_dto` Raw/Telex re-decoding, `BoundedIconCache` eviction, `tray_labels_reflect_active_and_paused_states`, `tray_icon_renders_green_for_active_and_yellow_for_paused`, `validates_allowed_external_urls`).
 - **Live macOS verification**:
@@ -12,7 +12,11 @@
   - `draftback history` & `draftback prune`: initialized OS Keychain key + SQLCipher `drafts.db` + FTS5 schema cleanly.
   - Automated E2E (`draftback watch` + `TextEdit` + `orca computer`): captured `"xin chào draftback e2e"` via `[ax]`, persisted to encrypted SQLCipher `drafts.db`, verified in `draftback history 5` and `draftback search "draftback"`.
   - `draftback watch --debug --telex`: verified live `[ax]` capture in Apple Notes (`AXTextArea`) and Sublime Text Save dialog (`AXTextField`), and verified live `[fallback/telex]` capture in Sublime Text main editor (`kCGHIDEventTap`).
-  - `draftback-app` (Lazy WebView, debug build idle): `Physical footprint` **4,545 KB (~4.4 MiB)**, `RSS` **12,752 KB (~12.5 MiB)**, `0.1% CPU`, **0 bytes WebKit** until `Cmd+Shift+D` or tray click.
+  - `draftback-app` (Lazy WebView, debug build idle): `Footprint` **20 MB** (`RSS` ~89 MB right after startup, **1.8% CPU** settled), **0 child WebKit processes** while Quick Search window is closed.
+  - Live `draftback-app` E2E (`TextEdit` via `osascript`, verified with `draftback search`):
+    - AX Normal (`normal-ax-*`, > 600ms debounce): **PASS** (`#102 [ax] TextEdit`).
+    - Fast Clear/Submit (`e2e-ax-fastclear-*`, 200ms < 600ms debounce then cleared to `""`): **PASS** (`#101 [ax] TextEdit`).
+    - Immediate Window Switch (`e2e-ax-switch-*`, 200ms < 600ms debounce then closed & switched to `Finder`): **PASS** (`#101 [ax] TextEdit`).
 
 ## Resolved Bugs & Findings
 
@@ -58,3 +62,11 @@
 11. **AX session upsert overwriting earlier queries in Siri/Raycast/search boxes**
     - *Cause*: Within the 5-minute merge window, `DraftStore::save_draft` overwrote the previous `ax` row even when the user cleared/submitted the box and typed an unrelated new query.
     - *Fix*: Added `is_same_ax_draft_edit` in [storage.rs](file:///Volumes/T7/draftback/crates/core/src/storage.rs) so `ax` only updates in place when sharing a common prefix with the active draft; unrelated new inputs insert a new row.
+
+12. **Missed input on fast `type + Enter` submit or rapid window/app switching**
+    - *Cause*: (1) `DraftDebouncer::observe` cleared `dirty = false` and `stored_text = ""` without flushing when an AX field emptied on Enter/submit, and `prev.last_observed.starts_with("")` masked `window_title` changes on submit; (2) window/app transitions from fallback to AX, `SelfApp` (`Cmd+Shift+D`), or another fallback app could drop queued `CGEventTap` keys or delay flushing until the 600ms debounce timer; (3) fixed 150ms polling could miss ultra-fast `< 150ms` `type + Enter` cycles in AX boxes.
+    - *Fix*: Flushed dirty AX drafts on field clear (`DraftDebouncer::observe` + `is_dirty`) in [lib.rs](file:///Volumes/T7/draftback/crates/core/src/lib.rs); added `KeystrokeBuffer::flush_if_app_changed` and `rescue_fast_submit_keys` in [vietnamese.rs](file:///Volumes/T7/draftback/crates/core/src/vietnamese.rs); added `KeystrokeTapHandle::recv_batch_timeout` in [event_tap.rs](file:///Volumes/T7/draftback/crates/platform-macos/src/event_tap.rs); and updated [crates/app/src/main.rs](file:///Volumes/T7/draftback/crates/app/src/main.rs) (`wait_for_next_poll` with 40ms active/immediate-Enter wakeup + `last_fallback_ctx` preservation + `SelfApp`/`Blocked`/`None` flushing) and [crates/cli/src/main.rs](file:///Volumes/T7/draftback/crates/cli/src/main.rs).
+
+13. **UI layout overflow & broken scrolling on long drafts / long URL titles**
+    - *Cause*: `html, body` and `.shell` lacked `overflow: hidden`, `.split` used `grid-template-columns: 268px 1fr` (allowing `minmax(auto, 1fr)` expansion), and `.preview-pane` / `.draft-list` / `.preview-text` lacked `min-height: 0; overflow: hidden;` and ellipsis clamping on `.preview-meta > span`, causing long drafts and unbreakable URLs to push `.topbar`/`.statusbar` out of view instead of scrolling internally.
+    - *Fix*: Locked viewport overflow on `html, body, .shell`, switched `.split` to `268px minmax(0, 1fr)`, added `min-height: 0` + internal scroll/wrap (`overflow-y: auto; overflow-wrap: anywhere;`) on `.draft-list` / `.preview-text`, and clamped `.preview-meta > span` with `text-overflow: ellipsis` + hover `title` tooltip in [styles.css](file:///Volumes/T7/draftback/crates/app/ui/styles.css) and [app.js](file:///Volumes/T7/draftback/crates/app/ui/app.js).
