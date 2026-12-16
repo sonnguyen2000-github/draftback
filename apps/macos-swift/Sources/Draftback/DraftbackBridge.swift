@@ -387,6 +387,67 @@ final class DraftbackModel {
         refreshStatus()
     }
 
+    func resetAccessibilityPermission() {
+        let bundleId = Bundle.main.bundleIdentifier ?? "com.draftback.app"
+        runTool("/usr/bin/tccutil", ["reset", "Accessibility", bundleId])
+        requestAccessibility()
+    }
+
+    func resetInputMonitoringPermission() {
+        let bundleId = Bundle.main.bundleIdentifier ?? "com.draftback.app"
+        runTool("/usr/bin/tccutil", ["reset", "ListenEvent", bundleId])
+        requestInputMonitoring()
+    }
+
+    func uninstallCompletely() {
+        onOpenAtLoginChange?(false)
+
+        pollTimer?.invalidate()
+        pollTimer = nil
+        if let eng = engine {
+            draftback_engine_free(eng)
+            engine = nil
+        }
+
+        let bundleId = Bundle.main.bundleIdentifier ?? "com.draftback.app"
+        UserDefaults.standard.removeObject(forKey: Self.onboardingKey)
+        UserDefaults.standard.removePersistentDomain(forName: bundleId)
+
+        let appPath = Bundle.main.bundlePath.hasSuffix(".app") ? Bundle.main.bundlePath : ""
+        let script = """
+        sleep 0.5
+        rm -rf "$HOME/Library/Application Support/draftback" "$HOME/Library/Application Support/com.draftback.app"
+        rm -f "$HOME/Library/LaunchAgents/com.draftback.app.plist"
+        /usr/bin/defaults delete "$1" 2>/dev/null || true
+        rm -f "$HOME/Library/Preferences/$1.plist"
+        /usr/bin/security delete-generic-password -s "com.draftback.daemon" -a "db-encryption-key" 2>/dev/null || true
+        /usr/bin/tccutil reset Accessibility "$1" 2>/dev/null || true
+        /usr/bin/tccutil reset ListenEvent "$1" 2>/dev/null || true
+        if [ -n "$2" ] && [ -d "$2" ]; then
+          rm -rf "$2"
+        fi
+        """
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/bin/sh")
+        proc.arguments = ["-c", script, "_", bundleId, appPath]
+        proc.standardInput = FileHandle.nullDevice
+        proc.standardOutput = FileHandle.nullDevice
+        proc.standardError = FileHandle.nullDevice
+        try? proc.run()
+
+        NSApp.terminate(nil)
+    }
+
+    private func runTool(_ path: String, _ args: [String]) {
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: path)
+        proc.arguments = args
+        proc.standardOutput = Pipe()
+        proc.standardError = Pipe()
+        try? proc.run()
+        proc.waitUntilExit()
+    }
+
     func relaunchApp() {
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/bin/sh")
@@ -422,7 +483,7 @@ final class DraftbackModel {
 
     func copyDiagnostics() {
         let diag = [
-            "app: draftback v0.1.1 (macOS)",
+            "app: draftback v0.1.2 (macOS)",
             "os: macOS \(ProcessInfo.processInfo.operatingSystemVersionString)",
             "accessibility: \(status.accessibility)",
             "input_monitoring: \(status.input_monitoring)",

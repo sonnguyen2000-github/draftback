@@ -329,7 +329,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let hosting = NSHostingController(rootView: rootView)
         hosting.sizingOptions = []
         let win = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 720, height: 540),
+            contentRect: NSRect(x: 0, y: 0, width: 780, height: 580),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
@@ -340,8 +340,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         win.titlebarAppearsTransparent = false
         win.isReleasedWhenClosed = false
         win.level = .normal
+        win.minSize = NSSize(width: 720, height: 540)
         win.contentViewController = hosting
-        win.setContentSize(NSSize(width: 720, height: 540))
+        win.setContentSize(NSSize(width: 780, height: 580))
         win.center()
         win.layoutIfNeeded()
         win.delegate = self

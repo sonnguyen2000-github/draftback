@@ -6,6 +6,7 @@ struct ContentView: View {
     let onClose: () -> Void
 
     @State private var clearArmed = false
+    @State private var uninstallArmed = false
     @State private var numberSaveTask: Task<Void, Never>?
     @State private var onboardingStep: Int = 0
     @FocusState private var searchFocused: Bool
@@ -18,7 +19,7 @@ struct ContentView: View {
                 mainView
             }
         }
-        .frame(minWidth: 680, minHeight: 500)
+        .frame(minWidth: 720, minHeight: 540)
         .overlay(alignment: .bottomTrailing) {
             if let toast = model.toastMessage {
                 Text(toast)
@@ -164,34 +165,16 @@ struct ContentView: View {
         }
         .toolbar {
             ToolbarItem(placement: .principal) {
-                HStack(spacing: 12) {
-                    onboardingStepPill(index: 0, title: "1. Welcome")
-                    onboardingStepPill(index: 1, title: "2. Vault")
-                    onboardingStepPill(index: 2, title: "3. Permissions")
+                Picker("", selection: $onboardingStep) {
+                    Text("1. Welcome").tag(0)
+                    Text("2. Vault").tag(1)
+                    Text("3. Permissions").tag(2)
                 }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
             }
         }
-    }
-
-    private func onboardingStepPill(index: Int, title: String) -> some View {
-        let active = onboardingStep == index
-        let done = onboardingStep > index
-        return HStack(spacing: 6) {
-            if done {
-                Image(systemName: "checkmark.circle.fill")
-                    .foregroundStyle(.green)
-                    .font(.system(size: 12))
-            }
-            Text(title)
-                .font(.system(size: 12, weight: active ? .semibold : .regular))
-                .foregroundStyle(active ? .primary : .secondary)
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
-        .background(
-            active ? Color.accentColor.opacity(0.14) : Color.clear,
-            in: Capsule()
-        )
     }
 
     private var onboardingWelcomeStep: some View {
@@ -417,6 +400,12 @@ struct ContentView: View {
             Text("Accessibility permission is required to capture drafts.")
                 .font(.system(size: 12))
             Spacer()
+            Button("Reset") {
+                model.resetAccessibilityPermission()
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+
             Button("Grant Permission") {
                 model.requestAccessibility()
             }
@@ -435,6 +424,12 @@ struct ContentView: View {
             Text("Input Monitoring needs a relaunch after enabling in System Settings.")
                 .font(.system(size: 12))
             Spacer()
+            Button("Reset") {
+                model.resetInputMonitoringPermission()
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+
             Button("Open Settings") {
                 model.requestInputMonitoring()
             }
@@ -760,6 +755,24 @@ struct ContentView: View {
                         .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
                 }
+
+                Button(role: .destructive) {
+                    if !uninstallArmed {
+                        uninstallArmed = true
+                        model.settingsHint = "Click again to delete app & all data"
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .seconds(5))
+                            uninstallArmed = false
+                        }
+                    } else {
+                        uninstallArmed = false
+                        model.uninstallCompletely()
+                    }
+                } label: {
+                    Text(uninstallArmed ? "Confirm Uninstall?" : "Uninstall")
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(uninstallArmed ? .red : .gray)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
@@ -779,7 +792,7 @@ struct ContentView: View {
             HStack(spacing: 8) {
                 Text("draftback")
                     .font(.system(size: 18, weight: .semibold))
-                Text("v0.1.1")
+                Text("v0.1.2")
                     .font(.system(size: 11, weight: .medium))
                     .padding(.horizontal, 8)
                     .padding(.vertical, 2)
@@ -816,7 +829,7 @@ struct ContentView: View {
                 Button("Report a Bug") {
                     let body = """
                     ### Environment
-                    - draftback: v0.1.1 (macOS)
+                    - draftback: v0.1.2 (macOS)
                     - OS: macOS \(ProcessInfo.processInfo.operatingSystemVersionString)
                     """
                     let encodedTitle = "[Bug]: ".addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
