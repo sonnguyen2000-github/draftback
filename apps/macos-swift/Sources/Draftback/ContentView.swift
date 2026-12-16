@@ -134,10 +134,12 @@ struct ContentView: View {
                     Button("Quit") {
                         NSApp.terminate(nil)
                     }
+                    .buttonStyle(.bordered)
                 } else {
                     Button("Back") {
                         onboardingStep = max(0, onboardingStep - 1)
                     }
+                    .buttonStyle(.bordered)
                 }
 
                 Spacer()
@@ -160,8 +162,9 @@ struct ContentView: View {
                     .buttonStyle(.borderedProminent)
                 }
             }
-            .padding(.horizontal, 24)
-            .padding(.vertical, 12)
+            .padding(.horizontal, 20)
+            .padding(.top, 10)
+            .padding(.bottom, 16)
         }
         .toolbar {
             ToolbarItem(placement: .principal) {
