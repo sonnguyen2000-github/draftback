@@ -775,7 +775,7 @@ struct ContentView: View {
                     Text(uninstallArmed ? "Confirm Uninstall?" : "Uninstall")
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(uninstallArmed ? .red : .gray)
+                .tint(.red)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
