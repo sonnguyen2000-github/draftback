@@ -90,12 +90,18 @@ pub struct PruneStats {
     pub cap_deleted: usize,
 }
 
+fn default_true() -> bool {
+    true
+}
+
 /// User-configurable storage, retention, and RAM/cache limits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StorageSettings {
     pub ttl_hours: u64,
     pub max_disk_mb: usize,
     pub max_ram_cache_mb: usize,
+    #[serde(default = "default_true")]
+    pub ignore_option_shortcuts: bool,
 }
 
 impl Default for StorageSettings {
@@ -104,6 +110,7 @@ impl Default for StorageSettings {
             ttl_hours: 48,
             max_disk_mb: 50,
             max_ram_cache_mb: 16,
+            ignore_option_shortcuts: true,
         }
     }
 }
@@ -115,6 +122,7 @@ impl StorageSettings {
             ttl_hours: self.ttl_hours.clamp(1, 720),
             max_disk_mb: self.max_disk_mb.clamp(1, 1024),
             max_ram_cache_mb: self.max_ram_cache_mb.clamp(2, 256),
+            ignore_option_shortcuts: self.ignore_option_shortcuts,
         }
     }
 
@@ -819,6 +827,7 @@ mod tests {
             ttl_hours: 0,
             max_disk_mb: 99_999,
             max_ram_cache_mb: 1,
+            ignore_option_shortcuts: false,
         };
         save_settings(&path, &extreme).expect("save settings");
         let loaded = load_settings(&path);
@@ -828,8 +837,16 @@ mod tests {
                 ttl_hours: 1,
                 max_disk_mb: 1024,
                 max_ram_cache_mb: 2,
+                ignore_option_shortcuts: false,
             }
         );
+
+        // Backward compatibility: JSON missing `ignore_option_shortcuts` defaults to true.
+        fs::write(&path, r#"{"ttl_hours":24,"max_disk_mb":10,"max_ram_cache_mb":8}"#)
+            .expect("write legacy json");
+        let legacy = load_settings(&path);
+        assert!(legacy.ignore_option_shortcuts);
+
         let _ = fs::remove_file(&path);
     }
 

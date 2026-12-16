@@ -3,7 +3,8 @@
 use std::ffi::c_void;
 use std::io::{self, Write};
 use std::ptr;
-use std::sync::atomic::{AtomicPtr, Ordering};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::{self, JoinHandle};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -33,7 +34,12 @@ const K_CG_EVENT_SOURCE_USER_DATA: u32 = 42;
 const K_CG_EVENT_SOURCE_STATE_ID: u32 = 45;
 
 const K_CG_EVENT_FLAG_MASK_CONTROL: u64 = 1 << 18;
+const K_CG_EVENT_FLAG_MASK_ALTERNATE: u64 = 1 << 19;
 const K_CG_EVENT_FLAG_MASK_COMMAND: u64 = 1 << 20;
+const K_CG_EVENT_FLAG_MASK_SECONDARY_FN: u64 = 1 << 23;
+
+const ALWAYS_IGNORED_MODIFIER_MASK: u64 =
+    K_CG_EVENT_FLAG_MASK_CONTROL | K_CG_EVENT_FLAG_MASK_COMMAND | K_CG_EVENT_FLAG_MASK_SECONDARY_FN;
 
 type CGEventTapCallBack = unsafe extern "C" fn(
     proxy: CGEventTapProxy,
@@ -91,6 +97,7 @@ pub struct HardwareKeyEvent {
 pub struct KeystrokeTapHandle {
     rx: Receiver<HardwareKeyEvent>,
     run_loop: AtomicPtr<c_void>,
+    ignore_option_shortcuts: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -102,6 +109,11 @@ impl KeystrokeTapHandle {
             events.push(ev);
         }
         events
+    }
+
+    /// Updates whether `Option` (`Alternate`) key combinations are filtered out.
+    pub fn set_ignore_option_shortcuts(&self, ignore: bool) {
+        self.ignore_option_shortcuts.store(ignore, Ordering::Release);
     }
 }
 
@@ -123,6 +135,7 @@ impl Drop for KeystrokeTapHandle {
 struct TapContext {
     tx: Sender<HardwareKeyEvent>,
     mach_port: CFMachPortRef,
+    ignore_option_shortcuts: Arc<AtomicBool>,
     debug: bool,
 }
 
@@ -130,6 +143,8 @@ struct TapContext {
 pub fn start_keystroke_tap(debug: bool) -> Result<KeystrokeTapHandle, CaptureError> {
     let (tx, rx) = mpsc::channel::<HardwareKeyEvent>();
     let (ready_tx, ready_rx) = mpsc::channel::<Result<usize, CaptureError>>();
+    let ignore_option_shortcuts = Arc::new(AtomicBool::new(true));
+    let bg_ignore_option = Arc::clone(&ignore_option_shortcuts);
 
     let thread = thread::Builder::new()
         .name("draftback-event-tap".to_string())
@@ -137,6 +152,7 @@ pub fn start_keystroke_tap(debug: bool) -> Result<KeystrokeTapHandle, CaptureErr
             let mut ctx = Box::new(TapContext {
                 tx,
                 mach_port: ptr::null_mut(),
+                ignore_option_shortcuts: bg_ignore_option,
                 debug,
             });
             let ctx_ptr = (&mut *ctx) as *mut TapContext as *mut c_void;
@@ -207,6 +223,7 @@ pub fn start_keystroke_tap(debug: bool) -> Result<KeystrokeTapHandle, CaptureErr
     Ok(KeystrokeTapHandle {
         rx,
         run_loop: AtomicPtr::new(rl_addr as *mut c_void),
+        ignore_option_shortcuts,
         thread: Some(thread),
     })
 }
@@ -253,7 +270,8 @@ unsafe extern "C" fn event_tap_callback(
     }
     let unicode = String::from_utf16_lossy(&utf16[..actual_len.min(utf16.len())]);
 
-    let accepted = is_hardware_key_event(source_pid, flags);
+    let ignore_option = ctx.ignore_option_shortcuts.load(Ordering::Acquire);
+    let accepted = is_hardware_key_event(source_pid, flags, ignore_option);
     let mapped = if accepted {
         map_keycode_to_input(keycode, &unicode)
     } else {
@@ -277,13 +295,16 @@ unsafe extern "C" fn event_tap_callback(
     event
 }
 
-/// Returns `true` only for physical keyboard events without Command/Control shortcuts
-/// and without synthetic IME source PID markers.
-pub fn is_hardware_key_event(source_pid: i64, flags: u64) -> bool {
+/// Returns `true` only for physical keyboard events without shortcut modifiers
+/// (`Command`, `Control`, `Fn`, and optionally `Option`) and without synthetic IME source PID markers.
+pub fn is_hardware_key_event(source_pid: i64, flags: u64, ignore_option: bool) -> bool {
     if source_pid != 0 {
         return false;
     }
-    if (flags & (K_CG_EVENT_FLAG_MASK_COMMAND | K_CG_EVENT_FLAG_MASK_CONTROL)) != 0 {
+    if (flags & ALWAYS_IGNORED_MODIFIER_MASK) != 0 {
+        return false;
+    }
+    if ignore_option && (flags & K_CG_EVENT_FLAG_MASK_ALTERNATE) != 0 {
         return false;
     }
     true
@@ -315,17 +336,24 @@ fn current_timestamp_ms() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::{
-        K_CG_EVENT_FLAG_MASK_COMMAND, K_CG_EVENT_FLAG_MASK_CONTROL, is_hardware_key_event,
+        K_CG_EVENT_FLAG_MASK_ALTERNATE, K_CG_EVENT_FLAG_MASK_COMMAND,
+        K_CG_EVENT_FLAG_MASK_CONTROL, K_CG_EVENT_FLAG_MASK_SECONDARY_FN, is_hardware_key_event,
         map_keycode_to_input,
     };
     use draftback_core::KeyInput;
 
     #[test]
     fn filters_out_injected_ime_and_shortcut_events() {
-        assert!(is_hardware_key_event(0, 0));
-        assert!(!is_hardware_key_event(1234, 0));
-        assert!(!is_hardware_key_event(0, K_CG_EVENT_FLAG_MASK_COMMAND));
-        assert!(!is_hardware_key_event(0, K_CG_EVENT_FLAG_MASK_CONTROL));
+        assert!(is_hardware_key_event(0, 0, true));
+        // Shift (1 << 17) and Caps Lock (1 << 16) are normal typing modifiers.
+        assert!(is_hardware_key_event(0, 1 << 17, true));
+        assert!(is_hardware_key_event(0, 1 << 16, true));
+        assert!(!is_hardware_key_event(1234, 0, true));
+        assert!(!is_hardware_key_event(0, K_CG_EVENT_FLAG_MASK_COMMAND, true));
+        assert!(!is_hardware_key_event(0, K_CG_EVENT_FLAG_MASK_CONTROL, true));
+        assert!(!is_hardware_key_event(0, K_CG_EVENT_FLAG_MASK_SECONDARY_FN, true));
+        assert!(!is_hardware_key_event(0, K_CG_EVENT_FLAG_MASK_ALTERNATE, true));
+        assert!(is_hardware_key_event(0, K_CG_EVENT_FLAG_MASK_ALTERNATE, false));
     }
 
     #[test]
