@@ -417,8 +417,9 @@ struct ContentView: View {
             .buttonStyle(.borderedProminent)
             .controlSize(.small)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+        .padding(.horizontal, 16)
+        .padding(.top, 14)
+        .padding(.bottom, 8)
         .background(Color.orange.opacity(0.12))
     }
 
@@ -447,8 +448,9 @@ struct ContentView: View {
             .buttonStyle(.borderedProminent)
             .controlSize(.small)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+        .padding(.horizontal, 16)
+        .padding(.top, 14)
+        .padding(.bottom, 8)
         .background(Color.orange.opacity(0.12))
     }
 
@@ -881,8 +883,8 @@ struct ContentView: View {
                 .foregroundStyle(.secondary)
         }
         .padding(.horizontal, 16)
-        .padding(.top, 8)
-        .padding(.bottom, 10)
+        .padding(.top, 5)
+        .padding(.bottom, 13)
     }
 
     private var statusSummaryText: String {
