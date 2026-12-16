@@ -422,7 +422,7 @@ final class DraftbackModel {
 
     func copyDiagnostics() {
         let diag = [
-            "app: draftback v0.1.0 (SwiftUI)",
+            "app: draftback v0.1.1 (macOS)",
             "os: macOS \(ProcessInfo.processInfo.operatingSystemVersionString)",
             "accessibility: \(status.accessibility)",
             "input_monitoring: \(status.input_monitoring)",

@@ -779,7 +779,7 @@ struct ContentView: View {
             HStack(spacing: 8) {
                 Text("draftback")
                     .font(.system(size: 18, weight: .semibold))
-                Text("v0.1.0")
+                Text("v0.1.1")
                     .font(.system(size: 11, weight: .medium))
                     .padding(.horizontal, 8)
                     .padding(.vertical, 2)
@@ -816,7 +816,7 @@ struct ContentView: View {
                 Button("Report a Bug") {
                     let body = """
                     ### Environment
-                    - draftback: v0.1.0 (SwiftUI)
+                    - draftback: v0.1.1 (macOS)
                     - OS: macOS \(ProcessInfo.processInfo.operatingSystemVersionString)
                     """
                     let encodedTitle = "[Bug]: ".addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
