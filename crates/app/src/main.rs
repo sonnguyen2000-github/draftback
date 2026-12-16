@@ -955,16 +955,16 @@ fn main() {
 
             let open_item =
                 MenuItemBuilder::with_id("open", "Open Quick Search (Cmd+Shift+D)").build(app)?;
-            let settings_item = MenuItemBuilder::with_id("settings", "Settings...").build(app)?;
-            let about_item = MenuItemBuilder::with_id("about", "About draftback").build(app)?;
             let pause_item =
                 MenuItemBuilder::with_id("toggle_pause", tray_pause_label(false)).build(app)?;
+            let settings_item = MenuItemBuilder::with_id("settings", "Settings").build(app)?;
+            let about_item = MenuItemBuilder::with_id("about", "About draftback").build(app)?;
             let quit_item = MenuItemBuilder::with_id("quit", "Quit draftback").build(app)?;
             if let Ok(mut guard) = app.state::<AppState>().pause_menu_item.lock() {
                 *guard = Some(pause_item.clone());
             }
             let menu = MenuBuilder::new(app)
-                .items(&[&open_item, &settings_item, &about_item, &pause_item, &quit_item])
+                .items(&[&open_item, &pause_item, &settings_item, &about_item, &quit_item])
                 .build()?;
 
             let _tray = TrayIconBuilder::with_id(TRAY_ID)

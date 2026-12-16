@@ -47,7 +47,7 @@
   - Background hybrid capture daemon (`AXValue` + `CGEventTap` + `DraftStore`) with self-app exclusion and Pause/Resume.
   - Native macOS / Raycast UI theme (`System` / `Dark` / `Light`), date-grouped draft list, `<kbd>` keycaps, thin SVG icons, Basic/Advanced toggle (`show_advanced`), dedicated Settings & About tabs (`Settings...` / `About draftback` tray menu items, GitHub Repo, pre-filled Report a Bug, Copy Diagnostics), FTS5 search, keyboard navigation, and clipboard copy toast.
   - Custom 100% vector Apple HIG 2D **A3 Keycap `[ a█ ]`** App Icon (`icon.png`, `icon.icns`, multi-res PNGs, `ui/app-icon.png`) applied to Dock via `NSApplication::setApplicationIconImage` (with `RunEvent::Reopen` support on Dock click), paired with matching `44×44` (`22pt @2x`) monochrome template Menu Bar icons (`tray-active.png` / `tray-paused.png` with bottom-right `||` pause badge via `icon_templated`) and Iconixto v3 UI icons.
-  - Configurable `StorageSettings` (`ttl_hours`, `max_disk_mb`, `max_ram_cache_mb`, `ignore_option_shortcuts`, `show_advanced`, `show_dock_icon` toggling `ActivationPolicy::Regular`/`Accessory`, `theme` persisted in `settings.json`), calm Light/Dark themes, single topbar `Quit` button (`quit_app`), `BoundedIconCache`, SQLite `PRAGMA cache_size`, and Settings actions (`Save & Apply`, `Prune Now`, `Clear All`).
+  - Configurable `StorageSettings` (`ttl_hours`, `max_disk_mb`, `max_ram_cache_mb`, `ignore_option_shortcuts`, `show_advanced`, `show_dock_icon` toggling `ActivationPolicy::Regular`/`Accessory`, `theme` persisted in `settings.json`), calm Light/Dark themes, single topbar `Quit` button (`quit_app`), `BoundedIconCache`, SQLite `PRAGMA cache_size`, and instant-apply auto-save Settings (`Prune Now`, `Clear All`).
 
 ## Ideas & Backlog
 

@@ -54,7 +54,6 @@ const usageStatsText = document.getElementById("usageStatsText");
 const pruneBtn = document.getElementById("pruneBtn");
 const clearAllBtn = document.getElementById("clearAllBtn");
 const quitBtn = document.getElementById("quitBtn");
-const saveSettingsBtn = document.getElementById("saveSettingsBtn");
 const settingsSavedHint = document.getElementById("settingsSavedHint");
 
 const aboutVersion = document.getElementById("aboutVersion");
@@ -443,6 +442,7 @@ document.querySelectorAll(".mode-btn").forEach((btn) => {
 document.querySelectorAll(".theme-btn").forEach((btn) => {
   btn.addEventListener("click", () => {
     applyTheme(btn.dataset.theme);
+    persistSettings("Theme saved");
   });
 });
 
@@ -463,7 +463,10 @@ grantBtn.addEventListener("click", async () => {
 
 copyBtn.addEventListener("click", copySelectedAndHide);
 
-saveSettingsBtn.addEventListener("click", async () => {
+let settingsSaveTimer = null;
+
+async function persistSettings(hintText = "Saved") {
+  clearTimeout(settingsSaveTimer);
   try {
     const payload = {
       ttl_hours: Number(ttlHoursInput.value) || 48,
@@ -477,11 +480,29 @@ saveSettingsBtn.addEventListener("click", async () => {
     const stats = await invoke("update_settings", { settings: payload });
     applyStatsDto(stats);
     await refreshDrafts();
-    showSettingsHint("Saved");
+    showSettingsHint(hintText);
   } catch (err) {
     showSettingsHint(`Save failed: ${err}`);
   }
-});
+}
+
+for (const checkbox of [showAdvancedInput, showDockIconInput, ignoreOptionInput]) {
+  checkbox.addEventListener("change", () => {
+    persistSettings("Saved");
+  });
+}
+
+for (const numInput of [ttlHoursInput, maxDiskMbInput, maxRamMbInput]) {
+  numInput.addEventListener("input", () => {
+    clearTimeout(settingsSaveTimer);
+    settingsSaveTimer = setTimeout(() => {
+      persistSettings("Saved");
+    }, 400);
+  });
+  numInput.addEventListener("change", () => {
+    persistSettings("Saved");
+  });
+}
 
 pruneBtn.addEventListener("click", async () => {
   try {
