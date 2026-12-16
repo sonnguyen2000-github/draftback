@@ -74,11 +74,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func applyDockPolicy(showDock: Bool) {
-        NSApp.setActivationPolicy(showDock ? .regular : .accessory)
+        let target: NSApplication.ActivationPolicy = showDock ? .regular : .accessory
+        guard NSApp.activationPolicy() != target else { return }
+        let wasVisible = window?.isVisible == true
+        NSApp.setActivationPolicy(target)
         if showDock,
            let iconURL = resolveProjectAsset("128x128@2x.png"),
            let appIcon = NSImage(contentsOf: iconURL) {
             NSApp.applicationIconImage = appIcon
+        }
+        if wasVisible {
+            DispatchQueue.main.async { [weak self] in
+                self?.window?.makeKeyAndOrderFront(nil)
+                NSApp.activate(ignoringOtherApps: true)
+            }
         }
     }
 

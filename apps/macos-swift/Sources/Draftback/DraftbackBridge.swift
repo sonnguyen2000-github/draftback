@@ -178,6 +178,7 @@ final class DraftbackModel {
     var onThemeChange: ((ThemePreference) -> Void)?
     var onEngineStarted: (() -> Void)?
     private var permissionPollTick: Int = 0
+    private var lastAppliedOpenAtLogin: Bool?
     private static let onboardingKey = "draftback.onboardingCompleted"
 
     var needsOnboarding: Bool
@@ -300,6 +301,9 @@ final class DraftbackModel {
            let decoded = try? JSONDecoder().decode(StorageStats.self, from: data) {
             storageStats = decoded
             settings = decoded.settings
+            if lastAppliedOpenAtLogin == nil {
+                lastAppliedOpenAtLogin = decoded.settings.open_at_login
+            }
         }
     }
 
@@ -320,7 +324,10 @@ final class DraftbackModel {
             }
         }
         onDockPolicyChange?(settings.show_dock_icon)
-        onOpenAtLoginChange?(settings.open_at_login)
+        if lastAppliedOpenAtLogin != settings.open_at_login {
+            lastAppliedOpenAtLogin = settings.open_at_login
+            onOpenAtLoginChange?(settings.open_at_login)
+        }
         applyTheme()
         refreshDrafts()
         showSettingsHint(hint)
