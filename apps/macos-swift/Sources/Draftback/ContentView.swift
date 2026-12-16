@@ -14,6 +14,9 @@ struct ContentView: View {
             if !model.status.accessibility {
                 permissionBanner
                 Divider()
+            } else if !model.status.input_monitoring {
+                inputMonitoringBanner
+                Divider()
             }
 
             Group {
@@ -103,6 +106,24 @@ struct ContentView: View {
             Spacer()
             Button("Grant Permission") {
                 model.requestAccessibility()
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(Color.orange.opacity(0.12))
+    }
+
+    private var inputMonitoringBanner: some View {
+        HStack {
+            Image(systemName: "keyboard")
+                .foregroundStyle(.orange)
+            Text("Input Monitoring is required for editors, terminals, and web inputs.")
+                .font(.system(size: 12))
+            Spacer()
+            Button("Open Input Monitoring") {
+                model.requestInputMonitoring()
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.small)

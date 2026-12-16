@@ -1,5 +1,6 @@
 import AppKit
 import CDraftbackFFI
+import CoreGraphics
 import Foundation
 import Observation
 
@@ -175,6 +176,7 @@ final class DraftbackModel {
     var onDockPolicyChange: ((Bool) -> Void)?
     var onOpenAtLoginChange: ((Bool) -> Void)?
     var onThemeChange: ((ThemePreference) -> Void)?
+    private var permissionPollTick: Int = 0
 
     init() {
         engine = draftback_engine_new()
@@ -213,6 +215,11 @@ final class DraftbackModel {
             refreshDrafts()
             if activeTab == .settings {
                 refreshStorageStats()
+            }
+        } else if !status.accessibility || !status.input_monitoring {
+            permissionPollTick += 1
+            if permissionPollTick % 3 == 0 {
+                refreshStatus()
             }
         }
     }
@@ -338,6 +345,17 @@ final class DraftbackModel {
 
     func requestAccessibility() {
         _ = draftback_request_accessibility()
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+            NSWorkspace.shared.open(url)
+        }
+        refreshStatus()
+    }
+
+    func requestInputMonitoring() {
+        _ = CGRequestListenEventAccess()
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent") {
+            NSWorkspace.shared.open(url)
+        }
         refreshStatus()
     }
 
