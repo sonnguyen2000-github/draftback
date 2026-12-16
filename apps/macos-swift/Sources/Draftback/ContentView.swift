@@ -446,7 +446,7 @@ struct ContentView: View {
                     .background(.quaternary, in: Capsule())
             }
 
-            Text("100% offline, encrypted draft recovery for macOS (Native SwiftUI).")
+            Text("100% offline, encrypted draft recovery for macOS.")
                 .font(.system(size: 12.5))
                 .foregroundStyle(.secondary)
 

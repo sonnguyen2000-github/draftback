@@ -2,12 +2,12 @@
 import PackageDescription
 
 let package = Package(
-    name: "DraftbackSwift",
+    name: "Draftback",
     platforms: [
         .macOS(.v26)
     ],
     products: [
-        .executable(name: "DraftbackSwift", targets: ["DraftbackSwift"])
+        .executable(name: "Draftback", targets: ["Draftback"])
     ],
     targets: [
         .systemLibrary(
@@ -15,14 +15,15 @@ let package = Package(
             path: "Sources/CDraftbackFFI"
         ),
         .executableTarget(
-            name: "DraftbackSwift",
+            name: "Draftback",
             dependencies: ["CDraftbackFFI"],
-            path: "Sources/DraftbackSwift",
+            path: "Sources/Draftback",
             swiftSettings: [
                 .defaultIsolation(MainActor.self)
             ],
             linkerSettings: [
-                .unsafeFlags(["-L../../target/debug"]),
+                .unsafeFlags(["-L../../target/debug"], .when(configuration: .debug)),
+                .unsafeFlags(["-L../../target/release"], .when(configuration: .release)),
                 .linkedLibrary("draftback_ffi"),
                 .linkedLibrary("c++"),
                 .linkedLibrary("z"),
