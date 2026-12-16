@@ -99,7 +99,9 @@ impl MacOsCapture {
             window_title,
         };
 
-        if is_code_editor(app.bundle_id.as_deref()) {
+        // Code editors and terminals expose entire buffers / stdout scrollback via AXValue;
+        // route them to keystroke fallback so only actually typed commands/edits are recorded.
+        if prefers_keystroke_fallback(app.bundle_id.as_deref()) {
             return Ok(CaptureStep::FallbackContext(context));
         }
 
@@ -121,6 +123,12 @@ impl MacOsCapture {
         }
 
         if !is_text_input_role(role.as_deref()) && !focused_el.is_attribute_settable("AXValue") {
+            return Ok(CaptureStep::FallbackContext(context));
+        }
+
+        let desc = focused_el.copy_string_attribute("AXDescription");
+        let el_title = focused_el.copy_string_attribute("AXTitle");
+        if is_terminal_element(desc.as_deref(), el_title.as_deref()) {
             return Ok(CaptureStep::FallbackContext(context));
         }
 
@@ -253,9 +261,9 @@ impl PlatformCapture for MacOsCapture {
             return Ok(None);
         }
 
-        // Code editors expose entire open source files via AXValue; route them to
-        // keystroke fallback so opening/scrolling files stores 0 bytes and only typed edits are kept.
-        if is_code_editor(app.bundle_id.as_deref()) {
+        // Code editors and terminals expose entire open files / stdout scrollback via AXValue;
+        // route them to keystroke fallback so only actually typed edits/commands are kept.
+        if prefers_keystroke_fallback(app.bundle_id.as_deref()) {
             return Ok(None);
         }
 
@@ -277,6 +285,12 @@ impl PlatformCapture for MacOsCapture {
         }
 
         if !is_text_input_role(role.as_deref()) && !focused_el.is_attribute_settable("AXValue") {
+            return Ok(None);
+        }
+
+        let desc = focused_el.copy_string_attribute("AXDescription");
+        let el_title = focused_el.copy_string_attribute("AXTitle");
+        if is_terminal_element(desc.as_deref(), el_title.as_deref()) {
             return Ok(None);
         }
 
@@ -358,6 +372,46 @@ pub fn is_code_editor(bundle_id: Option<&str>) -> bool {
     CODE_EDITOR_BUNDLES.contains(&id) || id.starts_with("com.jetbrains.")
 }
 
+/// Returns `true` for terminal emulators whose `AXTextArea` `AXValue` includes stdout/scrollback.
+pub fn is_terminal_app(bundle_id: Option<&str>) -> bool {
+    let Some(id) = bundle_id else {
+        return false;
+    };
+
+    const TERMINAL_BUNDLES: &[&str] = &[
+        "com.apple.Terminal",
+        "com.googlecode.iterm2",
+        "dev.warp.Warp-Stable",
+        "dev.warp.Warp",
+        "com.mitchellh.ghostty",
+        "net.kovidgoyal.kitty",
+        "org.alacritty",
+        "io.alacritty",
+        "com.github.wez.wezterm",
+        "co.zeit.hyper",
+        "com.raphaelamorim.rio",
+        "com.termius-dmg.mac",
+        "com.termius.mac",
+        "org.tabby",
+        "com.vandyke.SecureCRT",
+    ];
+
+    TERMINAL_BUNDLES.contains(&id)
+}
+
+/// Returns `true` if a focused UI element's description or title identifies an embedded terminal (e.g., xterm.js).
+pub fn is_terminal_element(description: Option<&str>, title: Option<&str>) -> bool {
+    [description, title].into_iter().flatten().any(|s| {
+        let lower = s.to_ascii_lowercase();
+        lower.contains("terminal") || lower.contains("xterm")
+    })
+}
+
+/// Returns `true` for apps that should bypass `AXValue` and use keystroke fallback only.
+pub fn prefers_keystroke_fallback(bundle_id: Option<&str>) -> bool {
+    is_code_editor(bundle_id) || is_terminal_app(bundle_id)
+}
+
 /// Returns `true` for Chromium/Electron apps that require `AXManualAccessibility`.
 pub fn needs_manual_accessibility(bundle_id: Option<&str>) -> bool {
     let Some(id) = bundle_id else {
@@ -402,9 +456,29 @@ pub fn is_text_input_role(role: Option<&str>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        app_icon_png_bytes, is_code_editor, is_secure_role, is_text_input_role,
-        needs_manual_accessibility,
+        app_icon_png_bytes, is_code_editor, is_secure_role, is_terminal_app, is_terminal_element,
+        is_text_input_role, needs_manual_accessibility, prefers_keystroke_fallback,
     };
+
+    #[test]
+    fn detects_terminal_bundle_ids() {
+        assert!(is_terminal_app(Some("com.apple.Terminal")));
+        assert!(is_terminal_app(Some("com.googlecode.iterm2")));
+        assert!(is_terminal_app(Some("dev.warp.Warp-Stable")));
+        assert!(is_terminal_app(Some("com.termius-dmg.mac")));
+        assert!(prefers_keystroke_fallback(Some("com.apple.Terminal")));
+        assert!(prefers_keystroke_fallback(Some("com.microsoft.VSCode")));
+        assert!(!is_terminal_app(Some("com.apple.Notes")));
+        assert!(!prefers_keystroke_fallback(None));
+    }
+
+    #[test]
+    fn detects_embedded_terminal_elements() {
+        assert!(is_terminal_element(Some("Terminal input"), None));
+        assert!(is_terminal_element(None, Some("xterm-256color")));
+        assert!(!is_terminal_element(Some("Search messages"), Some("Notes")));
+        assert!(!is_terminal_element(None, None));
+    }
 
     #[test]
     fn fetches_notes_app_icon_png() {

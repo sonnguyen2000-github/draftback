@@ -3,9 +3,9 @@
 ## Latest Verification
 
 - **Build**: `cargo check --workspace` — passed (**0 warnings**).
-- **Unit tests**: `cargo test --workspace` — passed (**30/30**):
+- **Unit tests**: `cargo test --workspace` — passed (**32/32**):
   - `draftback-core`: **19/19** (`PrivacyConfig` rules, `DraftDebouncer` baseline-on-focus / debounce / context-switch / dynamic-title merge / 64 KiB cap / empty text, `decode_vietnamese` Raw/Telex/VNI, `KeystrokeBuffer` dynamic-title merge, and `DraftStore` SQLCipher encryption / session upsert / FTS5 Vietnamese search / TTL+cap pruning / `StorageSettings` / `stats` + `clear_all`).
-  - `draftback-macos`: **7/7** (`is_secure_role`, `needs_manual_accessibility`, `is_code_editor`, `is_text_input_role`, `is_hardware_key_event`, `map_keycode_to_input`, `app_icon_png_bytes` < 32 KiB).
+  - `draftback-macos`: **9/9** (`is_secure_role`, `needs_manual_accessibility`, `is_code_editor`, `is_terminal_app`, `is_terminal_element`, `prefers_keystroke_fallback`, `is_text_input_role`, `is_hardware_key_event`, `map_keycode_to_input`, `app_icon_png_bytes` < 32 KiB).
   - `draftback-app`: **4/4** (`encode_base64`, `parse_decode_mode`, `record_to_dto` Raw/Telex re-decoding, `BoundedIconCache` eviction).
 - **Live macOS verification**:
   - `draftback status`: `accessibility: true, input_monitoring: true`.
@@ -46,3 +46,7 @@
 8. **Stray symbols from `Option`/`Fn` shortcuts (e.g. `Option+K` -> `˚`) in fallback capture**
    - *Cause*: `is_hardware_key_event` only filtered `Command` and `Control`, letting `Option` (`1 << 19`) and `Fn` (`1 << 23`) shortcuts produce Unicode characters into `KeystrokeBuffer`.
    - *Fix*: Always filter `Command`, `Control`, and `Fn` while keeping `Shift`/`Caps Lock`, and added a configurable `ignore_option_shortcuts` setting (default `true`, live-togglable in the UI Limits panel) in [storage.rs](file:///Volumes/T7/draftback/crates/core/src/storage.rs), [event_tap.rs](file:///Volumes/T7/draftback/crates/platform-macos/src/event_tap.rs), and [main.rs](file:///Volumes/T7/draftback/crates/app/src/main.rs).
+
+9. **Terminal apps & embedded terminals capturing stdout/scrollback alongside typed commands**
+   - *Cause*: macOS `Terminal.app`, `iTerm2`, `Termius`, and embedded `xterm.js` elements expose terminal screen + scrollback buffer through `AXTextArea` `AXValue`, so any command output triggered `DraftDebouncer` to store stdout.
+   - *Fix*: Added `is_terminal_app` (including `Termius`, `Tabby`, `SecureCRT`), `is_terminal_element` (dynamic `"terminal"` / `"xterm"` check on `AXDescription`/`AXTitle`), and `prefers_keystroke_fallback` in [crates/platform-macos/src/lib.rs](file:///Volumes/T7/draftback/crates/platform-macos/src/lib.rs) so terminals bypass `AXValue` and record only hardware keystrokes typed by the user.
