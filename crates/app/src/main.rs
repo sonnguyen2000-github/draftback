@@ -12,10 +12,13 @@ use draftback_core::{
     default_settings_path, load_settings, save_settings,
 };
 use serde::Serialize;
-use tauri::menu::{MenuBuilder, MenuItemBuilder};
+use tauri::image::Image;
+use tauri::menu::{MenuBuilder, MenuItem, MenuItemBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{Emitter, Manager, State};
+use tauri::{Emitter, Manager, State, Wry};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+
+const TRAY_ID: &str = "draftback-tray";
 
 #[cfg(target_os = "macos")]
 use draftback_core::{
@@ -132,6 +135,78 @@ struct AppState {
     ignore_option_shortcuts: Arc<AtomicBool>,
     icon_cache: Mutex<BoundedIconCache>,
     settings: Mutex<StorageSettings>,
+    pause_menu_item: Mutex<Option<MenuItem<Wry>>>,
+}
+
+fn tray_pause_label(paused: bool) -> &'static str {
+    if paused {
+        "🟡 Paused — Resume Capture"
+    } else {
+        "🟢 Active — Pause Capture"
+    }
+}
+
+fn tray_tooltip(paused: bool) -> &'static str {
+    if paused {
+        "draftback — Paused"
+    } else {
+        "draftback — Active"
+    }
+}
+
+fn build_tray_icon_rgba(paused: bool) -> Vec<u8> {
+    const W: usize = 32;
+    const H: usize = 32;
+    let mut rgba = vec![0u8; W * H * 4];
+    let dot_color = if paused {
+        [250u8, 204, 21, 255] // yellow
+    } else {
+        [34u8, 197, 94, 255] // green
+    };
+
+    for y in 0..H {
+        for x in 0..W {
+            let idx = (y * W + x) * 4;
+            let dx = (x as f32) - 15.5;
+            let dy = (y as f32) - 15.5;
+            if dx.abs() <= 12.0 && dy.abs() <= 12.0 {
+                let color = if dx.abs() <= 5.0 && dy.abs() <= 5.0 {
+                    [99u8, 102, 241, 255]
+                } else {
+                    [24u8, 24, 27, 255]
+                };
+                rgba[idx..idx + 4].copy_from_slice(&color);
+            }
+
+            // Bottom-right circular status indicator (center 25.5, 25.5, radius 4.5)
+            let ddx = (x as f32) - 25.5;
+            let ddy = (y as f32) - 25.5;
+            let dist_sq = ddx * ddx + ddy * ddy;
+            if dist_sq <= 20.25 {
+                rgba[idx..idx + 4].copy_from_slice(&dot_color);
+            } else if dist_sq <= 28.0 {
+                rgba[idx..idx + 4].copy_from_slice(&[17, 18, 21, 255]);
+            }
+        }
+    }
+    rgba
+}
+
+fn build_tray_icon(paused: bool) -> Image<'static> {
+    Image::new_owned(build_tray_icon_rgba(paused), 32, 32)
+}
+
+fn sync_tray_status(app: &tauri::AppHandle, paused: bool) {
+    let state = app.state::<AppState>();
+    if let Ok(guard) = state.pause_menu_item.lock()
+        && let Some(item) = guard.as_ref()
+    {
+        let _ = item.set_text(tray_pause_label(paused));
+    }
+    if let Some(tray) = app.tray_by_id(TRAY_ID) {
+        let _ = tray.set_icon(Some(build_tray_icon(paused)));
+        let _ = tray.set_tooltip(Some(tray_tooltip(paused)));
+    }
 }
 
 fn default_shortcut_label() -> &'static str {
@@ -411,10 +486,11 @@ fn clear_all_drafts(state: State<'_, AppState>) -> Result<usize, String> {
 }
 
 #[tauri::command]
-fn toggle_pause(state: State<'_, AppState>) -> bool {
+fn toggle_pause(app: tauri::AppHandle, state: State<'_, AppState>) -> bool {
     let prev = state.paused.load(Ordering::Acquire);
     let next = !prev;
     state.paused.store(next, Ordering::Release);
+    sync_tray_status(&app, next);
     next
 }
 
@@ -657,6 +733,7 @@ fn main() {
                 128,
             )),
             settings: Mutex::new(initial_settings),
+            pause_menu_item: Mutex::new(None),
         })
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
@@ -676,21 +753,27 @@ fn main() {
             let open_item =
                 MenuItemBuilder::with_id("open", "Open Quick Search (Cmd+Shift+D)").build(app)?;
             let pause_item =
-                MenuItemBuilder::with_id("toggle_pause", "Pause / Resume Capture").build(app)?;
+                MenuItemBuilder::with_id("toggle_pause", tray_pause_label(false)).build(app)?;
             let quit_item = MenuItemBuilder::with_id("quit", "Quit draftback").build(app)?;
+            if let Ok(mut guard) = app.state::<AppState>().pause_menu_item.lock() {
+                *guard = Some(pause_item.clone());
+            }
             let menu = MenuBuilder::new(app)
                 .items(&[&open_item, &pause_item, &quit_item])
                 .build()?;
 
-            let mut tray_builder = TrayIconBuilder::new()
+            let _tray = TrayIconBuilder::with_id(TRAY_ID)
+                .icon(build_tray_icon(false))
+                .tooltip(tray_tooltip(false))
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id().as_ref() {
                     "open" => toggle_main_window(app),
                     "toggle_pause" => {
                         let state = app.state::<AppState>();
-                        let prev = state.paused.load(Ordering::Acquire);
-                        state.paused.store(!prev, Ordering::Release);
+                        let next = !state.paused.load(Ordering::Acquire);
+                        state.paused.store(next, Ordering::Release);
+                        sync_tray_status(app, next);
                         let _ = app.emit("draftback://status-changed", ());
                     }
                     "quit" => app.exit(0),
@@ -705,12 +788,8 @@ fn main() {
                     {
                         toggle_main_window(tray.app_handle());
                     }
-                });
-
-            if let Some(icon) = app.default_window_icon() {
-                tray_builder = tray_builder.icon(icon.clone());
-            }
-            let _tray = tray_builder.build(app)?;
+                })
+                .build(app)?;
 
             #[cfg(target_os = "macos")]
             spawn_capture_loop(bg_store, bg_paused, bg_ignore_option, app.handle().clone());
@@ -744,8 +823,31 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{BoundedIconCache, encode_base64, parse_decode_mode, record_to_dto};
+    use super::{
+        BoundedIconCache, build_tray_icon_rgba, encode_base64, parse_decode_mode, record_to_dto,
+        tray_pause_label, tray_tooltip,
+    };
     use draftback_core::{AppContext, DecodeMode, DraftRecord};
+
+    #[test]
+    fn tray_labels_reflect_active_and_paused_states() {
+        assert!(tray_pause_label(false).contains("Active"));
+        assert!(tray_pause_label(true).contains("Paused"));
+        assert_ne!(tray_tooltip(false), tray_tooltip(true));
+    }
+
+    #[test]
+    fn tray_icon_renders_green_for_active_and_yellow_for_paused() {
+        let active = build_tray_icon_rgba(false);
+        let paused = build_tray_icon_rgba(true);
+        assert_eq!(active.len(), 32 * 32 * 4);
+        assert_eq!(paused.len(), 32 * 32 * 4);
+
+        // Pixel (25, 25) sits at the center of the status dot.
+        let dot_idx = (25 * 32 + 25) * 4;
+        assert_eq!(&active[dot_idx..dot_idx + 4], &[34, 197, 94, 255]);
+        assert_eq!(&paused[dot_idx..dot_idx + 4], &[250, 204, 21, 255]);
+    }
 
     #[test]
     fn bounded_icon_cache_evicts_when_over_budget() {
