@@ -185,7 +185,7 @@ impl DraftDebouncer {
                     } else {
                         extract_edit_window(&current.last_observed, &text, self.max_snapshot_bytes)
                     };
-                    current.dirty = !stored.is_empty();
+                    current.dirty = !stored.trim().is_empty();
                     current.stored_text = stored;
                     current.last_observed = text;
                     current.last_change_ms = now_ms;
@@ -209,7 +209,7 @@ impl DraftDebouncer {
     pub fn flush_due(&mut self, now_ms: u64) -> Option<CaptureEvent> {
         let should_flush = self.pending.as_ref().is_some_and(|draft| {
             draft.dirty
-                && !draft.stored_text.is_empty()
+                && !draft.stored_text.trim().is_empty()
                 && now_ms.saturating_sub(draft.last_change_ms) >= self.debounce_ms
         });
         if should_flush {
@@ -222,7 +222,7 @@ impl DraftDebouncer {
     /// Immediately flushes any dirty, non-empty pending draft.
     pub fn flush_now(&mut self, now_ms: u64) -> Option<CaptureEvent> {
         let draft = self.pending.as_mut()?;
-        if !draft.dirty || draft.stored_text.is_empty() {
+        if !draft.dirty || draft.stored_text.trim().is_empty() {
             return None;
         }
         draft.dirty = false;
@@ -397,8 +397,11 @@ mod tests {
         let notes = ctx("Notes", None);
 
         assert!(debouncer.observe(notes.clone(), "abc".to_string(), 900).is_none());
-        assert!(debouncer.observe(notes, String::new(), 1000).is_none());
+        assert!(debouncer.observe(notes.clone(), String::new(), 1000).is_none());
         assert!(debouncer.flush_due(3000).is_none());
         assert!(debouncer.flush_now(3000).is_none());
+
+        assert!(debouncer.observe(notes, "   \n\t ".to_string(), 3100).is_none());
+        assert!(debouncer.flush_due(5000).is_none());
     }
 }

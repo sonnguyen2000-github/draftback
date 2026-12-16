@@ -316,12 +316,12 @@ impl DraftStore {
             .saturating_sub(self.retention.session_merge_window_ms);
         let cutoff_i64 = i64::try_from(cutoff).unwrap_or(i64::MAX);
 
-        let existing: Option<(i64, String, String)> = if draft.source == "fallback" {
+        let existing: Option<(i64, String, String, i64)> = if draft.source == "fallback" {
             // Fallback apps (e.g., Sublime Text untitled tabs) often mutate `window_title`
             // on every keystroke, so match active fallback sessions by app + bundle_id.
             self.conn
                 .query_row(
-                    "SELECT id, raw_text, decoded_text
+                    "SELECT id, raw_text, decoded_text, updated_at_ms
                      FROM drafts
                      WHERE app_name = ?1
                        AND bundle_id IS ?2
@@ -330,13 +330,13 @@ impl DraftStore {
                      ORDER BY updated_at_ms DESC, id DESC
                      LIMIT 1",
                     params![draft.context.app_name, draft.context.bundle_id, cutoff_i64],
-                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
                 )
                 .optional()?
         } else {
             self.conn
                 .query_row(
-                    "SELECT id, raw_text, decoded_text
+                    "SELECT id, raw_text, decoded_text, updated_at_ms
                      FROM drafts
                      WHERE app_name = ?1
                        AND bundle_id IS ?2
@@ -352,18 +352,22 @@ impl DraftStore {
                         draft.source,
                         cutoff_i64,
                     ],
-                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
                 )
                 .optional()?
         };
 
         let ts = i64::try_from(draft.timestamp_ms).unwrap_or(i64::MAX);
 
-        if let Some((id, prev_raw, _prev_decoded)) = existing {
+        if let Some((id, prev_raw, _prev_decoded, prev_updated_ms)) = existing
+            && (draft.source != "ax" || is_same_ax_draft_edit(&prev_raw, &draft.raw_text))
+        {
             let (new_raw, new_decoded) = if draft.source == "ax" {
                 (draft.raw_text, draft.decoded_text)
             } else {
-                let merged_raw = format!("{prev_raw}{}", draft.raw_text);
+                let prev_ts = u64::try_from(prev_updated_ms.max(0)).unwrap_or(0);
+                let gap_ms = draft.timestamp_ms.saturating_sub(prev_ts);
+                let merged_raw = merge_fallback_raw(&prev_raw, &draft.raw_text, gap_ms);
                 let redecoded = crate::decode_vietnamese(&merged_raw, crate::DecodeMode::Telex);
                 (merged_raw, redecoded)
             };
@@ -500,6 +504,39 @@ fn row_to_record(row: &rusqlite::Row<'_>) -> rusqlite::Result<DraftRecord> {
         created_at_ms: u64::try_from(row.get::<_, i64>(8)?.max(0)).unwrap_or(0),
         updated_at_ms: u64::try_from(row.get::<_, i64>(9)?.max(0)).unwrap_or(0),
     })
+}
+
+fn is_same_ax_draft_edit(prev: &str, next: &str) -> bool {
+    if prev == next {
+        return true;
+    }
+    let prev_chars = prev.chars().count();
+    let next_chars = next.chars().count();
+    let min_chars = prev_chars.min(next_chars);
+    if min_chars == 0 {
+        return false;
+    }
+    let common_prefix = prev
+        .chars()
+        .zip(next.chars())
+        .take_while(|(a, b)| a == b)
+        .count();
+
+    common_prefix == min_chars || common_prefix >= 4 || common_prefix * 2 >= min_chars
+}
+
+fn merge_fallback_raw(prev_raw: &str, next_raw: &str, gap_ms: u64) -> String {
+    if prev_raw.is_empty() {
+        return next_raw.to_string();
+    }
+    if next_raw.is_empty() {
+        return prev_raw.to_string();
+    }
+    if gap_ms >= 3_000 && !prev_raw.ends_with('\n') && !next_raw.starts_with('\n') {
+        format!("{prev_raw}\n{next_raw}")
+    } else {
+        format!("{prev_raw}{next_raw}")
+    }
 }
 
 fn sanitize_fts_query(raw: &str) -> Option<String> {
@@ -718,6 +755,18 @@ mod tests {
             .unwrap();
         assert_eq!(f1, f2);
 
+        // Pause >= 3s within merge window inserts a newline so separate messages stay readable.
+        let f2_next_line = store
+            .save_draft(NewDraft {
+                context: ctx("Sublime Text", Some("dong moi")),
+                source: "fallback".to_string(),
+                raw_text: "ow tooi".to_string(),
+                decoded_text: "ơ tôi".to_string(),
+                timestamp_ms: 9_500,
+            })
+            .unwrap();
+        assert_eq!(f2, f2_next_line);
+
         // Outside the 5s merge window -> new row
         let f3 = store
             .save_draft(NewDraft {
@@ -733,8 +782,8 @@ mod tests {
         let rows = store.recent(10).unwrap();
         assert_eq!(rows.len(), 3);
         assert_eq!(rows[0].decoded_text, "phiên mới");
-        assert_eq!(rows[1].decoded_text, "khi chưa có từng");
-        assert_eq!(rows[1].context.window_title.as_deref(), Some("khi chưa có từng"));
+        assert_eq!(rows[1].decoded_text, "khi chưa có từng\nơ tôi");
+        assert_eq!(rows[1].context.window_title.as_deref(), Some("dong moi"));
         assert_eq!(rows[2].decoded_text, "hello world");
     }
 
@@ -881,5 +930,51 @@ mod tests {
         let cleared = store.clear_all().unwrap();
         assert_eq!(cleared, 1);
         assert_eq!(store.stats().unwrap().draft_count, 0);
+    }
+
+    #[test]
+    fn ax_unrelated_input_inserts_new_row_instead_of_overwriting() {
+        let key = generate_hex_key();
+        let mut store =
+            DraftStore::open_in_memory(&key, RetentionConfig::default()).expect("open memory store");
+        let siri = ctx("Siri", None);
+
+        let id1 = store
+            .save_draft(NewDraft {
+                context: siri.clone(),
+                source: "ax".to_string(),
+                raw_text: "phùng".to_string(),
+                decoded_text: "phùng".to_string(),
+                timestamp_ms: 1_000,
+            })
+            .unwrap();
+        // Extending the same query updates in place.
+        let id1_ext = store
+            .save_draft(NewDraft {
+                context: siri.clone(),
+                source: "ax".to_string(),
+                raw_text: "phùng khánh linh".to_string(),
+                decoded_text: "phùng khánh linh".to_string(),
+                timestamp_ms: 2_000,
+            })
+            .unwrap();
+        assert_eq!(id1, id1_ext);
+
+        // Submitting and typing a completely different query starts a new row.
+        let id2 = store
+            .save_draft(NewDraft {
+                context: siri,
+                source: "ax".to_string(),
+                raw_text: "thời tiết hôm nay".to_string(),
+                decoded_text: "thời tiết hôm nay".to_string(),
+                timestamp_ms: 10_000,
+            })
+            .unwrap();
+        assert_ne!(id1, id2);
+
+        let rows = store.recent(10).unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].decoded_text, "thời tiết hôm nay");
+        assert_eq!(rows[1].decoded_text, "phùng khánh linh");
     }
 }

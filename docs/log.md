@@ -3,8 +3,8 @@
 ## Latest Verification
 
 - **Build**: `cargo check --workspace` — passed (**0 warnings**).
-- **Unit tests**: `cargo test --workspace` — passed (**34/34**):
-  - `draftback-core`: **19/19** (`PrivacyConfig` rules, `DraftDebouncer` baseline-on-focus / debounce / context-switch / dynamic-title merge / 64 KiB cap / empty text, `decode_vietnamese` Raw/Telex/VNI, `KeystrokeBuffer` dynamic-title merge, and `DraftStore` SQLCipher encryption / session upsert / FTS5 Vietnamese search / TTL+cap pruning / `StorageSettings` / `stats` + `clear_all`).
+- **Unit tests**: `cargo test --workspace` — passed (**35/35**):
+  - `draftback-core`: **20/20** (`PrivacyConfig` rules, `DraftDebouncer` baseline-on-focus / debounce / context-switch / dynamic-title merge / 64 KiB cap / empty text, `decode_vietnamese` Raw/Telex/VNI, `KeystrokeBuffer` dynamic-title merge, and `DraftStore` SQLCipher encryption / session upsert + AX unrelated-input preservation / FTS5 Vietnamese search / TTL+cap pruning / `StorageSettings` / `stats` + `clear_all`).
   - `draftback-macos`: **9/9** (`is_secure_role`, `needs_manual_accessibility`, `is_code_editor`, `is_terminal_app`, `is_terminal_element`, `prefers_keystroke_fallback`, `is_text_input_role`, `is_hardware_key_event`, `map_keycode_to_input`, `app_icon_png_bytes` < 32 KiB).
   - `draftback-app`: **6/6** (`encode_base64`, `parse_decode_mode`, `record_to_dto` Raw/Telex re-decoding, `BoundedIconCache` eviction, `tray_labels_reflect_active_and_paused_states`, `tray_icon_renders_green_for_active_and_yellow_for_paused`).
 - **Live macOS verification**:
@@ -50,3 +50,11 @@
 9. **Terminal apps & embedded terminals capturing stdout/scrollback alongside typed commands**
    - *Cause*: macOS `Terminal.app`, `iTerm2`, `Termius`, and embedded `xterm.js` elements expose terminal screen + scrollback buffer through `AXTextArea` `AXValue`, so any command output triggered `DraftDebouncer` to store stdout.
    - *Fix*: Added `is_terminal_app` (including `Termius`, `Tabby`, `SecureCRT`), `is_terminal_element` (dynamic `"terminal"` / `"xterm"` check on `AXDescription`/`AXTitle`), and `prefers_keystroke_fallback` in [crates/platform-macos/src/lib.rs](file:///Volumes/T7/draftback/crates/platform-macos/src/lib.rs) so terminals bypass `AXValue` and record only hardware keystrokes typed by the user.
+
+10. **Fallback session merges gluing separate messages together & blank AX rows**
+    - *Cause*: `DraftStore::save_draft` concatenated `prev_raw` + `next_raw` with no separator even after long pauses (>= 3s) or bare-Enter submissions, and `DraftDebouncer` allowed whitespace-only `AXValue` snapshots.
+    - *Fix*: Added `merge_fallback_raw` in [storage.rs](file:///Volumes/T7/draftback/crates/core/src/storage.rs) to insert `\n` when the pause is `>= 3s` while keeping `< 3s` mid-word/sentence pauses contiguous, and filtered whitespace-only `AXValue` snapshots in [lib.rs](file:///Volumes/T7/draftback/crates/core/src/lib.rs).
+
+11. **AX session upsert overwriting earlier queries in Siri/Raycast/search boxes**
+    - *Cause*: Within the 5-minute merge window, `DraftStore::save_draft` overwrote the previous `ax` row even when the user cleared/submitted the box and typed an unrelated new query.
+    - *Fix*: Added `is_same_ax_draft_edit` in [storage.rs](file:///Volumes/T7/draftback/crates/core/src/storage.rs) so `ax` only updates in place when sharing a common prefix with the active draft; unrelated new inputs insert a new row.
