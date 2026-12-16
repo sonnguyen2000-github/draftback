@@ -416,7 +416,7 @@ final class DraftbackModel {
         let appPath = Bundle.main.bundlePath.hasSuffix(".app") ? Bundle.main.bundlePath : ""
         let script = """
         sleep 0.5
-        rm -rf "$HOME/Library/Application Support/draftback" "$HOME/Library/Application Support/com.draftback.app"
+        rm -rf "$HOME/Library/Application Support/com.draftback.draftback" "$HOME/Library/Application Support/draftback" "$HOME/Library/Application Support/com.draftback.app"
         rm -f "$HOME/Library/LaunchAgents/com.draftback.app.plist"
         /usr/bin/defaults delete "$1" 2>/dev/null || true
         rm -f "$HOME/Library/Preferences/$1.plist"

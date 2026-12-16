@@ -243,7 +243,14 @@ impl DraftStore {
     /// Opens the default per-user database using a key stored in the OS Keychain.
     pub fn open_default(retention: RetentionConfig) -> Result<Self, StorageError> {
         let path = default_db_path()?;
-        let hex_key = load_or_create_keychain_key(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT)?;
+        let (hex_key, created_new) =
+            load_or_create_keychain_key_with_flag(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT)?;
+        if created_new && path.exists() {
+            // A newly generated key cannot decrypt an orphaned DB encrypted by a deleted key.
+            let _ = fs::remove_file(&path);
+            let _ = fs::remove_file(format!("{}-wal", path.display()));
+            let _ = fs::remove_file(format!("{}-shm", path.display()));
+        }
         Self::open(path, &hex_key, retention)
     }
 
@@ -691,10 +698,17 @@ pub fn generate_hex_key() -> String {
 
 /// Loads the SQLCipher hex key from the OS Keychain or creates and stores one if missing.
 pub fn load_or_create_keychain_key(service: &str, account: &str) -> Result<String, StorageError> {
+    load_or_create_keychain_key_with_flag(service, account).map(|(key, _)| key)
+}
+
+fn load_or_create_keychain_key_with_flag(
+    service: &str,
+    account: &str,
+) -> Result<(String, bool), StorageError> {
     let entry =
         keyring::Entry::new(service, account).map_err(|e| StorageError::Keychain(e.to_string()))?;
     match entry.inner.get_password() {
-        Ok(key) if is_valid_hex_key(&key) => Ok(key),
+        Ok(key) if is_valid_hex_key(&key) => Ok((key, false)),
         Ok(_) => Err(StorageError::InvalidKey),
         Err(keyring::Error::NoEntry) => {
             let key = generate_hex_key();
@@ -702,7 +716,7 @@ pub fn load_or_create_keychain_key(service: &str, account: &str) -> Result<Strin
                 .inner
                 .set_password(&key)
                 .map_err(|e| StorageError::Keychain(e.to_string()))?;
-            Ok(key)
+            Ok((key, true))
         }
         Err(err) => Err(StorageError::Keychain(err.to_string())),
     }
