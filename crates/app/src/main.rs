@@ -14,7 +14,7 @@ use draftback_core::{
 use serde::Serialize;
 use tauri::menu::{MenuBuilder, MenuItemBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{Emitter, Manager, State, WindowEvent};
+use tauri::{Emitter, Manager, State};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
 #[cfg(target_os = "macos")]
@@ -129,6 +129,7 @@ struct AppState {
     store: Arc<Mutex<Option<DraftStore>>>,
     store_error: Option<String>,
     paused: Arc<AtomicBool>,
+    ignore_option_shortcuts: Arc<AtomicBool>,
     icon_cache: Mutex<BoundedIconCache>,
     settings: Mutex<StorageSettings>,
 }
@@ -355,6 +356,9 @@ fn update_settings(
     if let Ok(mut guard) = state.settings.lock() {
         *guard = clean;
     }
+    state
+        .ignore_option_shortcuts
+        .store(clean.ignore_option_shortcuts, Ordering::Release);
     if let Ok(mut cache) = state.icon_cache.lock() {
         cache.set_max_bytes(clean.icon_cache_max_bytes());
     }
@@ -445,20 +449,29 @@ fn copy_to_clipboard(text: String) -> Result<(), String> {
 
 #[tauri::command]
 fn hide_window(window: tauri::Window) {
-    let _ = window.hide();
+    let _ = window.close();
 }
 
 fn toggle_main_window(app: &tauri::AppHandle) {
-    let Some(win) = app.get_webview_window("main") else {
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.close();
         return;
-    };
-    let visible = win.is_visible().unwrap_or(false);
-    if visible {
-        let _ = win.hide();
-    } else {
-        let _ = win.show();
+    }
+
+    if let Ok(win) = tauri::WebviewWindowBuilder::new(
+        app,
+        "main",
+        tauri::WebviewUrl::App("index.html".into()),
+    )
+    .title("draftback")
+    .inner_size(720.0, 500.0)
+    .center()
+    .always_on_top(true)
+    .resizable(true)
+    .focused(true)
+    .build()
+    {
         let _ = win.set_focus();
-        let _ = app.emit("draftback://focus-search", ());
     }
 }
 
@@ -466,6 +479,7 @@ fn toggle_main_window(app: &tauri::AppHandle) {
 fn spawn_capture_loop(
     store: Arc<Mutex<Option<DraftStore>>>,
     paused: Arc<AtomicBool>,
+    ignore_option_shortcuts: Arc<AtomicBool>,
     app_handle: tauri::AppHandle,
 ) {
     std::thread::Builder::new()
@@ -481,6 +495,11 @@ fn spawn_capture_loop(
 
             loop {
                 let now_ms = current_timestamp_ms();
+                if let Some(tap) = tap_handle.as_ref() {
+                    tap.set_ignore_option_shortcuts(
+                        ignore_option_shortcuts.load(Ordering::Acquire),
+                    );
+                }
 
                 if paused.load(Ordering::Acquire) {
                     if let Some(tap) = tap_handle.as_ref() {
@@ -588,7 +607,9 @@ fn persist_event(
             decoded_text,
             timestamp_ms: *timestamp_ms,
         });
-        let _ = app_handle.emit("draftback://draft-saved", ());
+        if app_handle.get_webview_window("main").is_some() {
+            let _ = app_handle.emit("draftback://draft-saved", ());
+        }
     }
 }
 
@@ -615,8 +636,10 @@ fn main() {
 
     let store = Arc::new(Mutex::new(store_opt));
     let paused = Arc::new(AtomicBool::new(false));
+    let ignore_option_shortcuts = Arc::new(AtomicBool::new(initial_settings.ignore_option_shortcuts));
     let bg_store = Arc::clone(&store);
     let bg_paused = Arc::clone(&paused);
+    let bg_ignore_option = Arc::clone(&ignore_option_shortcuts);
 
     #[cfg(target_os = "macos")]
     let shortcut = Shortcut::new(Some(Modifiers::SUPER | Modifiers::SHIFT), Code::KeyD);
@@ -628,6 +651,7 @@ fn main() {
             store,
             store_error,
             paused,
+            ignore_option_shortcuts,
             icon_cache: Mutex::new(BoundedIconCache::new(
                 initial_settings.icon_cache_max_bytes(),
                 128,
@@ -644,6 +668,9 @@ fn main() {
                 .build(),
         )
         .setup(move |app| {
+            #[cfg(target_os = "macos")]
+            let _ = app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+
             let _ = app.global_shortcut().register(shortcut);
 
             let open_item =
@@ -686,17 +713,9 @@ fn main() {
             let _tray = tray_builder.build(app)?;
 
             #[cfg(target_os = "macos")]
-            spawn_capture_loop(bg_store, bg_paused, app.handle().clone());
+            spawn_capture_loop(bg_store, bg_paused, bg_ignore_option, app.handle().clone());
 
             Ok(())
-        })
-        .on_window_event(|window, event| {
-            if window.label() == "main"
-                && let WindowEvent::CloseRequested { api, .. } = event
-            {
-                api.prevent_close();
-                let _ = window.hide();
-            }
         })
         .invoke_handler(tauri::generate_handler![
             get_status,
@@ -712,8 +731,15 @@ fn main() {
             copy_to_clipboard,
             hide_window
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running draftback application");
+        .build(tauri::generate_context!())
+        .expect("error while building draftback application")
+        .run(|_app_handle, event| {
+            if let tauri::RunEvent::ExitRequested { api, code, .. } = event
+                && code.is_none()
+            {
+                api.prevent_exit();
+            }
+        });
 }
 
 #[cfg(test)]

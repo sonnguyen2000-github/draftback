@@ -42,10 +42,10 @@
   - Session upsert (merges AX snapshots in place; appends fallback lines within 5 min window), TTL (48h) & disk-cap (50 MiB) pruning.
   - CLI `watch` persistence + `history`, `search`, and `prune` subcommands.
 - [x] **Step 4 — Desktop UI (`draftback-app`)**:
-  - Tauri v2 menu bar / tray app + global hotkey quick search (`Cmd+Shift+D`).
+  - Tauri v2 menu bar / tray app (`ActivationPolicy::Accessory`) + **Lazy WebView** (creates `main` window on `Cmd+Shift+D` / tray click, destroys on close/`Esc`/copy; ~4.4 MiB idle footprint).
   - Background hybrid capture daemon (`AXValue` + `CGEventTap` + `DraftStore`) with self-app exclusion and Pause/Resume.
   - Raw / Telex / VNI live view toggle, FTS5 search, keyboard navigation, and clipboard copy.
-  - Configurable `StorageSettings` (`ttl_hours`, `max_disk_mb`, `max_ram_cache_mb` persisted in `settings.json`), `BoundedIconCache`, SQLite `PRAGMA cache_size`, and UI Limits panel (`Save & Apply`, `Prune Now`, `Clear All`).
+  - Configurable `StorageSettings` (`ttl_hours`, `max_disk_mb`, `max_ram_cache_mb`, `ignore_option_shortcuts` persisted in `settings.json`), `BoundedIconCache`, SQLite `PRAGMA cache_size`, and UI Limits panel (`Save & Apply`, `Prune Now`, `Clear All`).
 
 ## Ideas & Backlog
 

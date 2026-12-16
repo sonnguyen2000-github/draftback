@@ -19,6 +19,7 @@ const settingsPanel = document.getElementById("settingsPanel");
 const ttlHoursInput = document.getElementById("ttlHoursInput");
 const maxDiskMbInput = document.getElementById("maxDiskMbInput");
 const maxRamMbInput = document.getElementById("maxRamMbInput");
+const ignoreOptionInput = document.getElementById("ignoreOptionInput");
 const usageStatsText = document.getElementById("usageStatsText");
 const pruneBtn = document.getElementById("pruneBtn");
 const clearAllBtn = document.getElementById("clearAllBtn");
@@ -187,6 +188,7 @@ function applyStatsDto(stats) {
   ttlHoursInput.value = stats.settings.ttl_hours;
   maxDiskMbInput.value = stats.settings.max_disk_mb;
   maxRamMbInput.value = stats.settings.max_ram_cache_mb;
+  ignoreOptionInput.checked = stats.settings.ignore_option_shortcuts !== false;
   usageStatsText.textContent =
     `Drafts: ${stats.draft_count} · Text: ${formatBytes(stats.total_text_bytes)} · ` +
     `DB: ${formatBytes(stats.db_file_bytes)} · Icon cache: ${stats.icon_cache_entries} (${formatBytes(stats.icon_cache_bytes)})`;
@@ -214,6 +216,7 @@ saveSettingsBtn.addEventListener("click", async () => {
     ttl_hours: Number(ttlHoursInput.value) || 48,
     max_disk_mb: Number(maxDiskMbInput.value) || 50,
     max_ram_cache_mb: Number(maxRamMbInput.value) || 16,
+    ignore_option_shortcuts: ignoreOptionInput.checked,
   };
   const stats = await invoke("update_settings", { settings: payload });
   applyStatsDto(stats);

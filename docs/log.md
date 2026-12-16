@@ -12,6 +12,7 @@
   - `draftback history` & `draftback prune`: initialized OS Keychain key + SQLCipher `drafts.db` + FTS5 schema cleanly.
   - Automated E2E (`draftback watch` + `TextEdit` + `orca computer`): captured `"xin chào draftback e2e"` via `[ax]`, persisted to encrypted SQLCipher `drafts.db`, verified in `draftback history 5` and `draftback search "draftback"`.
   - `draftback watch --debug --telex`: verified live `[ax]` capture in Apple Notes (`AXTextArea`) and Sublime Text Save dialog (`AXTextField`), and verified live `[fallback/telex]` capture in Sublime Text main editor (`kCGHIDEventTap`).
+  - `draftback-app` (Lazy WebView, debug build idle): `Physical footprint` **4,545 KB (~4.4 MiB)**, `RSS` **12,752 KB (~12.5 MiB)**, `0.1% CPU`, **0 bytes WebKit** until `Cmd+Shift+D` or tray click.
 
 ## Resolved Bugs & Findings
 
@@ -41,3 +42,7 @@
 7. **1.02 GiB RAM usage in `draftback-app`**
    - *Cause*: Background capture thread lacked `objc2::rc::autoreleasepool` (leaking ObjC objects 20×/s), `NSImage::TIFFRepresentation()` dumped full 1024×1024 `.icns` bitmaps and repeated them 60× per `search_drafts` IPC call (`Malloc Large (empty): 550.3M`, `owned unmapped: 234.9M`), and each 100ms tick polled `inspect_focus` + `capture_snapshot` twice.
    - *Fix*: Wrapped AppKit calls in `autoreleasepool`, switched `app_icon_png_bytes` to 32×32 `CGImageForProposedRect_context_hints` PNG (< 32 KiB), moved icons to a deduplicated `get_app_icon` IPC + JS `iconCache`, and unified polling into single-pass `MacOsCapture::poll_once` at 250ms.
+
+8. **Stray symbols from `Option`/`Fn` shortcuts (e.g. `Option+K` -> `˚`) in fallback capture**
+   - *Cause*: `is_hardware_key_event` only filtered `Command` and `Control`, letting `Option` (`1 << 19`) and `Fn` (`1 << 23`) shortcuts produce Unicode characters into `KeystrokeBuffer`.
+   - *Fix*: Always filter `Command`, `Control`, and `Fn` while keeping `Shift`/`Caps Lock`, and added a configurable `ignore_option_shortcuts` setting (default `true`, live-togglable in the UI Limits panel) in [storage.rs](file:///Volumes/T7/draftback/crates/core/src/storage.rs), [event_tap.rs](file:///Volumes/T7/draftback/crates/platform-macos/src/event_tap.rs), and [main.rs](file:///Volumes/T7/draftback/crates/app/src/main.rs).
