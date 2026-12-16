@@ -311,6 +311,7 @@ function renderPreview() {
   } else {
     label.textContent = `${item.app_name} · ${formatTime(item.updated_at_ms)}`;
   }
+  label.title = label.textContent;
   previewMeta.append(createIconEl(item), label);
   previewText.textContent = item.text;
   previewText.classList.toggle("mono", showAdvanced && currentMode === "raw");

@@ -83,7 +83,9 @@ html,
 body {
   margin: 0;
   padding: 0;
+  width: 100%;
   height: 100%;
+  overflow: hidden;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
   background: var(--bg);
   color: var(--text);
@@ -94,7 +96,9 @@ body {
 .shell {
   display: flex;
   flex-direction: column;
+  width: 100%;
   height: 100%;
+  overflow: hidden;
 }
 
 .topbar {
@@ -251,15 +255,19 @@ body {
 .split {
   flex: 1;
   min-height: 0;
+  overflow: hidden;
   display: grid;
-  grid-template-columns: 268px 1fr;
+  grid-template-columns: 268px minmax(0, 1fr);
 }
 
 .draft-list {
   list-style: none;
   margin: 0;
   padding: 6px;
+  min-height: 0;
+  min-width: 0;
   overflow-y: auto;
+  overflow-x: hidden;
   border-right: 1px solid var(--border);
   background: var(--surface);
 }
@@ -360,6 +368,8 @@ body {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  min-height: 0;
+  overflow: hidden;
   padding: 12px 16px;
   background: var(--bg);
 }
@@ -368,21 +378,34 @@ body {
   display: flex;
   align-items: center;
   gap: 7px;
+  min-width: 0;
+  flex-shrink: 0;
+  overflow: hidden;
   font-size: 12px;
   color: var(--text-secondary);
   padding-bottom: 10px;
   border-bottom: 1px solid var(--border);
 }
 
+.preview-meta > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .preview-text {
   flex: 1;
+  min-height: 0;
   margin: 0;
   padding: 12px 0;
   border: 0;
   background: transparent;
-  overflow: auto;
+  overflow-y: auto;
+  overflow-x: hidden;
   white-space: pre-wrap;
   word-break: break-word;
+  overflow-wrap: anywhere;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
   font-size: 13.5px;
   line-height: 1.6;
@@ -399,6 +422,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-shrink: 0;
   padding-top: 10px;
   border-top: 1px solid var(--border);
 }
@@ -685,6 +709,8 @@ kbd {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-shrink: 0;
+  overflow: hidden;
   padding: 5px 12px;
   border-top: 1px solid var(--border);
   background: var(--surface);
