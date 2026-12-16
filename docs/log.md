@@ -4,15 +4,15 @@
 
 - **Build**: `cargo check --workspace` — passed (**0 warnings**).
 - **Unit tests**: `cargo test --workspace` — passed (**40/40**):
-  - `draftback-core`: **24/24** (`PrivacyConfig` rules, `DraftDebouncer` baseline-on-focus / debounce / context-switch / dynamic-title merge / clear-on-submit flush / 64 KiB cap / empty text, `decode_vietnamese` Raw/Telex/VNI, `KeystrokeBuffer` dynamic-title merge / `flush_if_app_changed`, `rescue_fast_submit_keys`, and `DraftStore` SQLCipher encryption / session upsert + AX unrelated-input preservation / FTS5 Vietnamese search / TTL+cap pruning / `StorageSettings` / `stats` + `clear_all`).
+  - `draftback-core`: **24/24** (`PrivacyConfig` rules, `DraftDebouncer` baseline-on-focus / debounce / context-switch / dynamic-title merge / clear-on-submit flush / 64 KiB cap / empty text, `decode_vietnamese` Raw/Telex/VNI, `KeystrokeBuffer` dynamic-title merge / `flush_if_app_changed`, `rescue_fast_submit_keys`, and `DraftStore` SQLCipher encryption / session upsert + AX unrelated-input preservation / FTS5 Vietnamese search / TTL+cap pruning / `StorageSettings` incl. `show_dock_icon` / `stats` + `clear_all`).
   - `draftback-macos`: **9/9** (`is_secure_role`, `needs_manual_accessibility`, `is_code_editor`, `is_terminal_app`, `is_terminal_element`, `prefers_keystroke_fallback`, `is_text_input_role`, `is_hardware_key_event`, `map_keycode_to_input`, `app_icon_png_bytes` < 32 KiB).
-  - `draftback-app`: **7/7** (`encode_base64`, `parse_decode_mode`, `record_to_dto` Raw/Telex re-decoding, `BoundedIconCache` eviction, `tray_labels_reflect_active_and_paused_states`, `tray_icon_renders_green_for_active_and_yellow_for_paused`, `validates_allowed_external_urls`).
+  - `draftback-app`: **7/7** (`encode_base64`, `parse_decode_mode`, `record_to_dto` Raw/Telex re-decoding, `BoundedIconCache` eviction, `tray_labels_reflect_active_and_paused_states`, `tray_template_icons_are_monochrome_and_distinct`, `validates_allowed_external_urls`).
 - **Live macOS verification**:
   - `draftback status`: `accessibility: true, input_monitoring: true`.
   - `draftback history` & `draftback prune`: initialized OS Keychain key + SQLCipher `drafts.db` + FTS5 schema cleanly.
   - Automated E2E (`draftback watch` + `TextEdit` + `orca computer`): captured `"xin chào draftback e2e"` via `[ax]`, persisted to encrypted SQLCipher `drafts.db`, verified in `draftback history 5` and `draftback search "draftback"`.
   - `draftback watch --debug --telex`: verified live `[ax]` capture in Apple Notes (`AXTextArea`) and Sublime Text Save dialog (`AXTextField`), and verified live `[fallback/telex]` capture in Sublime Text main editor (`kCGHIDEventTap`).
-  - `draftback-app` (Lazy WebView, debug build idle): `Footprint` **20 MB** (`RSS` ~89 MB right after startup, **1.8% CPU** settled), **0 child WebKit processes** while Quick Search window is closed.
+  - `draftback-app` (Lazy WebView, debug build idle): `Footprint` **4,416 KB (~4.3 MiB)**, `RSS` **10,992 KB (~10.7 MiB)**, **0.0% CPU**, **0 child WebKit processes** while Quick Search window is closed.
   - Live `draftback-app` E2E (`TextEdit` via `osascript`, verified with `draftback search`):
     - AX Normal (`normal-ax-*`, > 600ms debounce): **PASS** (`#102 [ax] TextEdit`).
     - Fast Clear/Submit (`e2e-ax-fastclear-*`, 200ms < 600ms debounce then cleared to `""`): **PASS** (`#101 [ax] TextEdit`).
