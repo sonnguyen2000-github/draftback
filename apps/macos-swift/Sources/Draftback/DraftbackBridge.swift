@@ -176,14 +176,42 @@ final class DraftbackModel {
     var onDockPolicyChange: ((Bool) -> Void)?
     var onOpenAtLoginChange: ((Bool) -> Void)?
     var onThemeChange: ((ThemePreference) -> Void)?
+    var onEngineStarted: (() -> Void)?
     private var permissionPollTick: Int = 0
+    private static let onboardingKey = "draftback.onboardingCompleted"
+
+    var needsOnboarding: Bool
+    var engineStarted: Bool { engine != nil }
 
     init() {
+        let args = CommandLine.arguments
+        if args.contains("--skip-onboarding") {
+            needsOnboarding = false
+        } else if args.contains("--onboarding") {
+            needsOnboarding = true
+        } else {
+            needsOnboarding = !UserDefaults.standard.bool(forKey: Self.onboardingKey)
+        }
+        if !needsOnboarding {
+            startEngine()
+        }
+    }
+
+    func startEngine() {
+        guard engine == nil else { return }
         engine = draftback_engine_new()
         refreshStatus()
         refreshStorageStats()
         refreshDrafts()
         applyTheme()
+        onEngineStarted?()
+    }
+
+    func completeOnboarding() {
+        startEngine()
+        UserDefaults.standard.set(true, forKey: Self.onboardingKey)
+        needsOnboarding = false
+        setWindowVisible(true)
     }
 
     isolated deinit {

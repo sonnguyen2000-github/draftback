@@ -33,18 +33,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.onOpenAtLoginChange = { [weak self] enabled in
             self?.applyOpenAtLogin(enabled: enabled)
         }
+        model.onEngineStarted = { [weak self] in
+            guard let self else { return }
+            self.applyDockPolicy(showDock: self.model.settings.show_dock_icon)
+            self.syncTrayStatus(paused: self.model.status.paused)
+            self.model.setInputSource(self.currentCarbonInputSourceID())
+        }
 
         if let iconURL = resolveProjectAsset("128x128@2x.png"),
            let appIcon = NSImage(contentsOf: iconURL) {
             NSApp.applicationIconImage = appIcon
         }
-        applyDockPolicy(showDock: model.settings.show_dock_icon)
+        applyDockPolicy(showDock: model.needsOnboarding ? true : model.settings.show_dock_icon)
 
         setupMainMenu()
         setupTray()
         setupInputSourceObserver()
         registerGlobalShortcut()
-        if CommandLine.arguments.contains("--open") {
+        if model.needsOnboarding || CommandLine.arguments.contains("--open") {
             openWindow(tab: .drafts)
         }
     }

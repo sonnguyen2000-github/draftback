@@ -7,9 +7,49 @@ struct ContentView: View {
 
     @State private var clearArmed = false
     @State private var numberSaveTask: Task<Void, Never>?
+    @State private var onboardingStep: Int = 0
     @FocusState private var searchFocused: Bool
 
     var body: some View {
+        Group {
+            if model.needsOnboarding {
+                onboardingView
+            } else {
+                mainView
+            }
+        }
+        .frame(minWidth: 680, minHeight: 460)
+        .overlay(alignment: .bottomTrailing) {
+            if let toast = model.toastMessage {
+                Text(toast)
+                    .font(.system(size: 12, weight: .medium))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8)
+                            .strokeBorder(.separator, lineWidth: 0.5)
+                    )
+                    .padding(.trailing, 16)
+                    .padding(.bottom, 36)
+                    .transition(.opacity)
+            }
+        }
+        .onKeyPress(.escape) {
+            if !model.needsOnboarding {
+                onClose()
+                return .handled
+            }
+            return .ignored
+        }
+        .onAppear {
+            if !model.needsOnboarding && model.activeTab == .drafts {
+                searchFocused = true
+            }
+        }
+    }
+
+    private var mainView: some View {
         VStack(spacing: 0) {
             if !model.status.accessibility {
                 permissionBanner
@@ -34,7 +74,6 @@ struct ContentView: View {
             Divider()
             statusbar
         }
-        .frame(minWidth: 680, minHeight: 460)
         .toolbar {
             ToolbarItem(placement: .principal) {
                 Picker("", selection: $model.activeTab) {
@@ -70,31 +109,297 @@ struct ContentView: View {
                 .tint(.red)
             }
         }
-        .overlay(alignment: .bottomTrailing) {
-            if let toast = model.toastMessage {
-                Text(toast)
-                    .font(.system(size: 12, weight: .medium))
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8)
-                            .strokeBorder(.separator, lineWidth: 0.5)
-                    )
-                    .padding(.trailing, 16)
-                    .padding(.bottom, 36)
-                    .transition(.opacity)
+    }
+
+    private var onboardingView: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 16) {
+                onboardingStepPill(index: 0, title: "1. Welcome")
+                onboardingStepPill(index: 1, title: "2. Vault")
+                onboardingStepPill(index: 2, title: "3. Permissions")
             }
-        }
-        .onKeyPress(.escape) {
-            onClose()
-            return .handled
-        }
-        .onAppear {
-            if model.activeTab == .drafts {
-                searchFocused = true
+            .padding(.top, 20)
+            .padding(.bottom, 16)
+
+            Divider()
+
+            Group {
+                switch onboardingStep {
+                case 0:
+                    onboardingWelcomeStep
+                case 1:
+                    onboardingVaultStep
+                default:
+                    onboardingPermissionsStep
+                }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.horizontal, 32)
+
+            Divider()
+
+            HStack {
+                if onboardingStep == 0 {
+                    Button("Quit") {
+                        NSApp.terminate(nil)
+                    }
+                } else {
+                    Button("Back") {
+                        onboardingStep = max(0, onboardingStep - 1)
+                    }
+                }
+
+                Spacer()
+
+                if onboardingStep == 0 {
+                    Button("Get Started") {
+                        onboardingStep = 1
+                    }
+                    .buttonStyle(.borderedProminent)
+                } else if onboardingStep == 1 {
+                    Button(model.engineStarted ? "Continue" : "Unlock Vault & Continue") {
+                        model.startEngine()
+                        onboardingStep = 2
+                    }
+                    .buttonStyle(.borderedProminent)
+                } else {
+                    Button("Start Using Draftback") {
+                        model.completeOnboarding()
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+            }
+            .padding(.horizontal, 24)
+            .padding(.vertical, 14)
         }
+    }
+
+    private func onboardingStepPill(index: Int, title: String) -> some View {
+        let active = onboardingStep == index
+        let done = onboardingStep > index
+        return HStack(spacing: 6) {
+            if done {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+                    .font(.system(size: 12))
+            }
+            Text(title)
+                .font(.system(size: 12, weight: active ? .semibold : .regular))
+                .foregroundStyle(active ? .primary : .secondary)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(
+            active ? Color.accentColor.opacity(0.14) : Color.clear,
+            in: Capsule()
+        )
+    }
+
+    private var onboardingWelcomeStep: some View {
+        VStack(spacing: 16) {
+            Spacer(minLength: 4)
+
+            if let url = resolveProjectAsset("128x128@2x.png"), let img = NSImage(contentsOf: url) {
+                Image(nsImage: img)
+                    .resizable()
+                    .frame(width: 64, height: 64)
+            }
+
+            VStack(spacing: 5) {
+                Text("Welcome to Draftback")
+                    .font(.system(size: 20, weight: .semibold))
+                Text("Never lose unsaved text again — 100% offline on your Mac.")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+            }
+
+            VStack(spacing: 0) {
+                onboardingInfoRow(
+                    symbol: "lock.shield.fill",
+                    color: .blue,
+                    title: "Encrypted Local Vault",
+                    detail: "Drafts are encrypted with SQLCipher AES-256 and never leave your Mac."
+                )
+                Divider()
+                onboardingInfoRow(
+                    symbol: "eye.slash.fill",
+                    color: .orange,
+                    title: "Privacy-First Exclusions",
+                    detail: "Password fields and managers (1Password, Bitwarden, Keychain) are always skipped."
+                )
+                Divider()
+                onboardingInfoRow(
+                    symbol: "wifi.slash",
+                    color: .green,
+                    title: "Zero Network Calls",
+                    detail: "No accounts, no cloud sync, and automatic cleanup with retention limits."
+                )
+            }
+            .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 10))
+            .frame(maxWidth: 520)
+
+            Spacer(minLength: 4)
+        }
+    }
+
+    private var onboardingVaultStep: some View {
+        VStack(spacing: 18) {
+            Spacer(minLength: 8)
+
+            Image(systemName: "key.fill")
+                .font(.system(size: 40))
+                .foregroundStyle(.blue)
+
+            VStack(spacing: 6) {
+                Text("Unlock Your Encrypted Vault")
+                    .font(.system(size: 20, weight: .semibold))
+                Text("Draftback stores its database encryption key safely in your macOS Keychain.")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("When you click Unlock Vault & Continue, macOS may ask for your login password once to grant Keychain access.")
+                    .font(.system(size: 12.5))
+                Text("Tip: Choose \"Always Allow\" so macOS does not ask again on future launches.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+            }
+            .padding(14)
+            .frame(maxWidth: 480, alignment: .leading)
+            .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 10))
+
+            if model.engineStarted && model.status.store_ready {
+                Label("Encrypted vault is unlocked and ready.", systemImage: "checkmark.circle.fill")
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(.green)
+            }
+
+            Spacer(minLength: 8)
+        }
+    }
+
+    private var onboardingPermissionsStep: some View {
+        VStack(spacing: 16) {
+            Spacer(minLength: 4)
+
+            Image(systemName: "checkmark.shield.fill")
+                .font(.system(size: 36))
+                .foregroundStyle(.blue)
+
+            VStack(spacing: 5) {
+                Text("Grant macOS Permissions")
+                    .font(.system(size: 20, weight: .semibold))
+                Text("Enable these local permissions so Draftback can capture drafts across apps.")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+            }
+
+            VStack(spacing: 0) {
+                HStack(spacing: 12) {
+                    Image(systemName: "accessibility")
+                        .font(.system(size: 18))
+                        .foregroundStyle(.blue)
+                        .frame(width: 26)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Accessibility")
+                            .font(.system(size: 13, weight: .medium))
+                        Text("Reads text fields in native apps, browsers, and dialogs.")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if model.status.accessibility {
+                        Label("Granted", systemImage: "checkmark.circle.fill")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(.green)
+                    } else {
+                        Button("Grant") {
+                            model.requestAccessibility()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 11)
+
+                Divider()
+
+                HStack(spacing: 12) {
+                    Image(systemName: "keyboard")
+                        .font(.system(size: 18))
+                        .foregroundStyle(.orange)
+                        .frame(width: 26)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Input Monitoring")
+                            .font(.system(size: 13, weight: .medium))
+                        Text("Fallback capture for code editors, terminals, and web canvases.")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if model.status.input_monitoring {
+                        Label("Granted", systemImage: "checkmark.circle.fill")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(.green)
+                    } else {
+                        Button("Grant") {
+                            model.requestInputMonitoring()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 11)
+
+                Divider()
+
+                HStack(spacing: 12) {
+                    Image(systemName: "power.circle")
+                        .font(.system(size: 18))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 26)
+                    Text("Open at login")
+                        .font(.system(size: 13, weight: .medium))
+                    Spacer()
+                    Toggle("", isOn: $model.settings.open_at_login)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .onChange(of: model.settings.open_at_login) { _, _ in
+                            model.saveSettings()
+                        }
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 11)
+            }
+            .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 10))
+            .frame(maxWidth: 520)
+
+            Spacer(minLength: 4)
+        }
+    }
+
+    private func onboardingInfoRow(symbol: String, color: Color, title: String, detail: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol)
+                .font(.system(size: 18))
+                .foregroundStyle(color)
+                .frame(width: 26)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(size: 13, weight: .medium))
+                Text(detail)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer()
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
     }
 
     private var permissionBanner: some View {

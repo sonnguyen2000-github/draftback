@@ -54,7 +54,7 @@
 
 - [x] **Native macOS App (`apps/macos-swift` + `crates/ffi`)**:
   - `draftback-ffi` (`staticlib` C ABI) + `Draftback` (Swift 6 + SwiftUI + AppKit) sharing `draftback-core` and `draftback-macos` with **0 WebKit processes** (`~44 MB` closed-window footprint, `128x128@2x.png` icon).
-  - macOS Tahoe (`.macOS(.v26)`) native Liquid Glass `.toolbar` (`[Drafts | Settings | About]`, prominent `Pause`/`Quit` pills), `[Auto | Raw]` Drafts toggle, right-side menu bar `NSStatusItem`, `Cmd+W`/`Cmd+Q`/Minimize support, live macOS input-source auto-detect (`XKey`/`Telex`/`VNI`/`Korean`/`Japanese`/`Raw`), and **Open at login** (`SMAppService.mainApp` + LaunchAgent plist fallback).
+  - macOS Tahoe (`.macOS(.v26)`) native Liquid Glass `.toolbar` (`[Drafts | Settings | About]`, prominent `Pause`/`Quit` pills), 3-step first-launch **Onboarding** (`Welcome` -> `Encrypted Vault / Keychain` -> `Permissions & Open at login`, deferring `draftback_engine_new()` until user confirmation), `[Auto | Raw]` Drafts toggle, right-side menu bar `NSStatusItem`, `Cmd+W`/`Cmd+Q`/Minimize support, live macOS input-source auto-detect (`XKey`/`Telex`/`VNI`/`Korean`/`Japanese`/`Raw`), and **Open at login** (`SMAppService.mainApp` + LaunchAgent plist fallback).
 
 - **Per-app capture policy for code editors/IDEs**: allow configuring IDEs (VS Code, Cursor, Sublime, JetBrains) as `ignore` or `delta-only` (since they have hot-exit/Git), while keeping full snapshots for Browser/Chat/Notes.
 - **Dev code-signing helper**: script to sign local debug binaries with a stable self-signed cert so macOS TCC permissions persist across rebuilds.
