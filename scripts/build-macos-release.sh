@@ -10,7 +10,10 @@ DIST_DIR="$ROOT_DIR/dist"
 APP_BUNDLE="$DIST_DIR/Draftback.app"
 DMG_NAME="Draftback-v${VERSION}-macos-${ARCH}.dmg"
 DMG_PATH="$DIST_DIR/$DMG_NAME"
+RW_DMG="$DIST_DIR/.Draftback-rw.dmg"
 STAGE_DIR="$DIST_DIR/.dmg-stage"
+BG_PNG="$DIST_DIR/.dmg-bg.png"
+MOUNT_DIR="/Volumes/Draftback"
 
 echo "==> Building draftback-ffi (release)..."
 cargo build --release -p draftback-ffi --manifest-path "$ROOT_DIR/Cargo.toml"
@@ -25,7 +28,7 @@ if [[ ! -x "$BIN_PATH" ]]; then
 fi
 
 echo "==> Assembling $APP_BUNDLE..."
-rm -rf "$APP_BUNDLE" "$STAGE_DIR" "$DMG_PATH" "${DMG_PATH}.sha256"
+rm -rf "$APP_BUNDLE" "$STAGE_DIR" "$RW_DMG" "$DMG_PATH" "${DMG_PATH}.sha256" "$BG_PNG"
 mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
 
 cp "$BIN_PATH" "$APP_BUNDLE/Contents/MacOS/Draftback"
@@ -66,20 +69,64 @@ EOF
 echo "==> Codesigning ($SIGN_IDENTITY)..."
 codesign --force --deep --sign "$SIGN_IDENTITY" "$APP_BUNDLE"
 
-echo "==> Creating $DMG_PATH..."
+echo "==> Creating styled DMG..."
+if [[ -d "$MOUNT_DIR" ]]; then
+    hdiutil detach "$MOUNT_DIR" -force >/dev/null 2>&1 || true
+fi
+
 mkdir -p "$STAGE_DIR"
 cp -R "$APP_BUNDLE" "$STAGE_DIR/Draftback.app"
 ln -s /Applications "$STAGE_DIR/Applications"
+cp "$ROOT_DIR/crates/app/icons/icon.icns" "$STAGE_DIR/.VolumeIcon.icns"
+if command -v SetFile >/dev/null 2>&1; then
+    SetFile -a C "$STAGE_DIR" || true
+fi
 
 hdiutil create \
     -volname "Draftback" \
     -srcfolder "$STAGE_DIR" \
+    -fs HFS+ \
     -ov \
-    -format UDZO \
-    "$DMG_PATH"
+    -format UDRW \
+    "$RW_DMG"
 
-rm -rf "$STAGE_DIR"
+hdiutil attach -readwrite -noverify -noautoopen "$RW_DMG" >/dev/null
 
+osascript <<'OSA'
+tell application "Finder"
+    tell disk "Draftback"
+        open
+        delay 1
+        set current view of container window to icon view
+        set toolbar visible of container window to false
+        set statusbar visible of container window to false
+        try
+            set pathbar visible of container window to false
+        end try
+        set the bounds of container window to {200, 140, 860, 500}
+        delay 0.5
+        set viewOptions to the icon view options of container window
+        set arrangement of viewOptions to not arranged
+        set icon size of viewOptions to 128
+        set text size of viewOptions to 14
+        set position of item "Draftback.app" of container window to {195, 175}
+        set position of item "Applications" of container window to {465, 175}
+        close
+        open
+        update without registering applications
+        delay 2
+        close
+    end tell
+end tell
+OSA
+
+sync
+hdiutil detach "$MOUNT_DIR" >/dev/null
+
+hdiutil convert "$RW_DMG" -format UDZO -imagekey zlib-level=9 -ov -o "$DMG_PATH"
+rm -rf "$STAGE_DIR" "$RW_DMG" "$BG_PNG"
+
+hdiutil verify "$DMG_PATH" >/dev/null
 (cd "$DIST_DIR" && shasum -a 256 "$DMG_NAME" > "${DMG_NAME}.sha256")
 echo "==> Done:"
 ls -lh "$DMG_PATH" "${DMG_PATH}.sha256"
