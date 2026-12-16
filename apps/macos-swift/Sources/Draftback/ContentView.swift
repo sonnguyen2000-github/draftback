@@ -8,7 +8,6 @@ struct ContentView: View {
     @State private var clearArmed = false
     @State private var uninstallArmed = false
     @State private var numberSaveTask: Task<Void, Never>?
-    @State private var onboardingStep: Int = 0
     @FocusState private var searchFocused: Bool
 
     var body: some View {
@@ -115,7 +114,7 @@ struct ContentView: View {
     private var onboardingView: some View {
         VStack(spacing: 0) {
             Group {
-                switch onboardingStep {
+                switch model.onboardingStep {
                 case 0:
                     onboardingWelcomeStep
                 case 1:
@@ -130,29 +129,29 @@ struct ContentView: View {
             Divider()
 
             HStack {
-                if onboardingStep == 0 {
+                if model.onboardingStep == 0 {
                     Button("Quit") {
                         NSApp.terminate(nil)
                     }
                     .buttonStyle(.bordered)
                 } else {
                     Button("Back") {
-                        onboardingStep = max(0, onboardingStep - 1)
+                        model.setOnboardingStep(max(0, model.onboardingStep - 1))
                     }
                     .buttonStyle(.bordered)
                 }
 
                 Spacer()
 
-                if onboardingStep == 0 {
+                if model.onboardingStep == 0 {
                     Button("Get Started") {
-                        onboardingStep = 1
+                        model.setOnboardingStep(1)
                     }
                     .buttonStyle(.borderedProminent)
-                } else if onboardingStep == 1 {
+                } else if model.onboardingStep == 1 {
                     Button(model.engineStarted ? "Continue" : "Unlock Vault & Continue") {
                         model.startEngine()
-                        onboardingStep = 2
+                        model.setOnboardingStep(2)
                     }
                     .buttonStyle(.borderedProminent)
                 } else {
@@ -168,7 +167,10 @@ struct ContentView: View {
         }
         .toolbar {
             ToolbarItem(placement: .principal) {
-                Picker("", selection: $onboardingStep) {
+                Picker("", selection: Binding(
+                    get: { model.onboardingStep },
+                    set: { model.setOnboardingStep($0) }
+                )) {
                     Text("1. Welcome").tag(0)
                     Text("2. Vault").tag(1)
                     Text("3. Permissions").tag(2)

@@ -180,22 +180,36 @@ final class DraftbackModel {
     private var permissionPollTick: Int = 0
     private var lastAppliedOpenAtLogin: Bool?
     private static let onboardingKey = "draftback.onboardingCompleted"
+    private static let onboardingStepKey = "draftback.onboardingStep"
 
     var needsOnboarding: Bool
+    var onboardingStep: Int = 0
     var engineStarted: Bool { engine != nil }
 
     init() {
         let args = CommandLine.arguments
         if args.contains("--skip-onboarding") {
             needsOnboarding = false
+            onboardingStep = 0
         } else if args.contains("--onboarding") {
             needsOnboarding = true
+            onboardingStep = 0
+            UserDefaults.standard.set(0, forKey: Self.onboardingStepKey)
         } else {
             needsOnboarding = !UserDefaults.standard.bool(forKey: Self.onboardingKey)
+            if needsOnboarding {
+                onboardingStep = min(max(UserDefaults.standard.integer(forKey: Self.onboardingStepKey), 0), 2)
+            }
         }
-        if !needsOnboarding {
+        if !needsOnboarding || onboardingStep >= 2 {
             startEngine()
         }
+    }
+
+    func setOnboardingStep(_ step: Int) {
+        let clamped = min(max(step, 0), 2)
+        onboardingStep = clamped
+        UserDefaults.standard.set(clamped, forKey: Self.onboardingStepKey)
     }
 
     func startEngine() {
@@ -211,6 +225,8 @@ final class DraftbackModel {
     func completeOnboarding() {
         startEngine()
         UserDefaults.standard.set(true, forKey: Self.onboardingKey)
+        UserDefaults.standard.removeObject(forKey: Self.onboardingStepKey)
+        onboardingStep = 0
         needsOnboarding = false
         setWindowVisible(true)
     }
@@ -418,6 +434,7 @@ final class DraftbackModel {
 
         let bundleId = Bundle.main.bundleIdentifier ?? "com.draftback.app"
         UserDefaults.standard.removeObject(forKey: Self.onboardingKey)
+        UserDefaults.standard.removeObject(forKey: Self.onboardingStepKey)
         UserDefaults.standard.removePersistentDomain(forName: bundleId)
 
         let appPath = Bundle.main.bundlePath.hasSuffix(".app") ? Bundle.main.bundlePath : ""
