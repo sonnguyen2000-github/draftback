@@ -115,6 +115,8 @@ pub struct StorageSettings {
     #[serde(default)]
     pub show_advanced: bool,
     #[serde(default)]
+    pub show_dock_icon: bool,
+    #[serde(default)]
     pub theme: ThemePreference,
 }
 
@@ -126,6 +128,7 @@ impl Default for StorageSettings {
             max_ram_cache_mb: 16,
             ignore_option_shortcuts: true,
             show_advanced: false,
+            show_dock_icon: false,
             theme: ThemePreference::System,
         }
     }
@@ -140,6 +143,7 @@ impl StorageSettings {
             max_ram_cache_mb: self.max_ram_cache_mb.clamp(2, 256),
             ignore_option_shortcuts: self.ignore_option_shortcuts,
             show_advanced: self.show_advanced,
+            show_dock_icon: self.show_dock_icon,
             theme: self.theme,
         }
     }
@@ -896,6 +900,7 @@ mod tests {
             max_ram_cache_mb: 1,
             ignore_option_shortcuts: false,
             show_advanced: true,
+            show_dock_icon: true,
             theme: ThemePreference::Dark,
         };
         save_settings(&path, &extreme).expect("save settings");
@@ -908,6 +913,7 @@ mod tests {
                 max_ram_cache_mb: 2,
                 ignore_option_shortcuts: false,
                 show_advanced: true,
+                show_dock_icon: true,
                 theme: ThemePreference::Dark,
             }
         );

@@ -13,7 +13,7 @@ use draftback_core::{
 };
 
 pub use event_tap::{HardwareKeyEvent, KeystrokeTapHandle};
-pub use workspace::app_icon_png_bytes;
+pub use workspace::{app_icon_png_bytes, set_app_dock_icon};
 
 use crate::ax_ffi::{
     AxElement, ax_is_process_trusted, ax_is_process_trusted_with_prompt,

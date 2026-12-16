@@ -30,6 +30,13 @@ const previewMeta = document.getElementById("previewMeta");
 const previewText = document.getElementById("previewText");
 const copyBtn = document.getElementById("copyBtn");
 const pauseBtn = document.getElementById("pauseBtn");
+const pauseIconPath = document.getElementById("pauseIconPath");
+const pauseLabel = document.getElementById("pauseLabel");
+
+const PAUSE_ICON_PATH =
+  "M4 6.5V17.5C4 18.8807 5.11929 20 6.5 20H7.5C8.88071 20 10 18.8807 10 17.5V6.5C10 5.11929 8.88071 4 7.5 4H6.5C5.11929 4 4 5.11929 4 6.5ZM14 6.5V17.5C14 18.8807 15.1193 20 16.5 20H17.5C18.8807 20 20 18.8807 20 17.5V6.5C20 5.11929 18.8807 4 17.5 4H16.5C15.1193 4 14 5.11929 14 6.5Z";
+const PLAY_ICON_PATH =
+  "M5.5 6.5147V17.4858C5.5 19.8633 8.13367 21.2961 10.1298 20.0045L18.6074 14.519C20.4344 13.3368 20.4344 10.6637 18.6074 9.48155L10.1298 3.99599C8.13367 2.7044 5.5 4.13719 5.5 6.5147Z";
 const permissionBanner = document.getElementById("permissionBanner");
 const grantBtn = document.getElementById("grantBtn");
 const statusDot = document.getElementById("statusDot");
@@ -38,6 +45,7 @@ const shortcutText = document.getElementById("shortcutText");
 const toast = document.getElementById("toast");
 
 const showAdvancedInput = document.getElementById("showAdvancedInput");
+const showDockIconInput = document.getElementById("showDockIconInput");
 const ignoreOptionInput = document.getElementById("ignoreOptionInput");
 const ttlHoursInput = document.getElementById("ttlHoursInput");
 const maxDiskMbInput = document.getElementById("maxDiskMbInput");
@@ -45,6 +53,7 @@ const maxRamMbInput = document.getElementById("maxRamMbInput");
 const usageStatsText = document.getElementById("usageStatsText");
 const pruneBtn = document.getElementById("pruneBtn");
 const clearAllBtn = document.getElementById("clearAllBtn");
+const quitBtn = document.getElementById("quitBtn");
 const saveSettingsBtn = document.getElementById("saveSettingsBtn");
 const settingsSavedHint = document.getElementById("settingsSavedHint");
 
@@ -190,7 +199,8 @@ async function refreshStatus() {
     const status = await invoke("get_status");
     cachedStatus = status;
     permissionBanner.classList.toggle("hidden", status.accessibility);
-    pauseBtn.textContent = status.paused ? "Resume" : "Pause";
+    pauseLabel.textContent = status.paused ? "Resume" : "Pause";
+    pauseIconPath.setAttribute("d", status.paused ? PLAY_ICON_PATH : PAUSE_ICON_PATH);
     shortcutText.textContent = status.shortcut;
     statusDot.classList.toggle("paused", status.paused);
 
@@ -342,6 +352,7 @@ function applyStatsDto(stats) {
   maxRamMbInput.value = stats.settings.max_ram_cache_mb;
   ignoreOptionInput.checked = stats.settings.ignore_option_shortcuts !== false;
   showAdvancedInput.checked = Boolean(stats.settings.show_advanced);
+  showDockIconInput.checked = Boolean(stats.settings.show_dock_icon);
   applyTheme(stats.settings.theme || "system");
   applyDisplaySetting(stats.settings.show_advanced);
 
@@ -460,6 +471,7 @@ saveSettingsBtn.addEventListener("click", async () => {
       max_ram_cache_mb: Number(maxRamMbInput.value) || 16,
       ignore_option_shortcuts: ignoreOptionInput.checked,
       show_advanced: showAdvancedInput.checked,
+      show_dock_icon: showDockIconInput.checked,
       theme: currentTheme,
     };
     const stats = await invoke("update_settings", { settings: payload });
@@ -505,6 +517,10 @@ clearAllBtn.addEventListener("click", async () => {
   } catch (err) {
     showSettingsHint(`Clear failed: ${err}`);
   }
+});
+
+quitBtn.addEventListener("click", () => {
+  invoke("quit_app");
 });
 
 window.addEventListener("keydown", async (e) => {

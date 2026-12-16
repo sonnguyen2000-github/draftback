@@ -168,46 +168,16 @@ fn tray_tooltip(paused: bool) -> &'static str {
     }
 }
 
-fn build_tray_icon_rgba(paused: bool) -> Vec<u8> {
-    const W: usize = 32;
-    const H: usize = 32;
-    let mut rgba = vec![0u8; W * H * 4];
-    let dot_color = if paused {
-        [250u8, 204, 21, 255] // yellow
-    } else {
-        [34u8, 197, 94, 255] // green
-    };
-
-    for y in 0..H {
-        for x in 0..W {
-            let idx = (y * W + x) * 4;
-            let dx = (x as f32) - 15.5;
-            let dy = (y as f32) - 15.5;
-            if dx.abs() <= 12.0 && dy.abs() <= 12.0 {
-                let color = if dx.abs() <= 5.0 && dy.abs() <= 5.0 {
-                    [99u8, 102, 241, 255]
-                } else {
-                    [24u8, 24, 27, 255]
-                };
-                rgba[idx..idx + 4].copy_from_slice(&color);
-            }
-
-            // Bottom-right circular status indicator (center 25.5, 25.5, radius 4.5)
-            let ddx = (x as f32) - 25.5;
-            let ddy = (y as f32) - 25.5;
-            let dist_sq = ddx * ddx + ddy * ddy;
-            if dist_sq <= 20.25 {
-                rgba[idx..idx + 4].copy_from_slice(&dot_color);
-            } else if dist_sq <= 28.0 {
-                rgba[idx..idx + 4].copy_from_slice(&[17, 18, 21, 255]);
-            }
-        }
-    }
-    rgba
-}
+const TRAY_ACTIVE_PNG: &[u8] = include_bytes!("../icons/tray-active.png");
+const TRAY_PAUSED_PNG: &[u8] = include_bytes!("../icons/tray-paused.png");
 
 fn build_tray_icon(paused: bool) -> Image<'static> {
-    Image::new_owned(build_tray_icon_rgba(paused), 32, 32)
+    let bytes = if paused {
+        TRAY_PAUSED_PNG
+    } else {
+        TRAY_ACTIVE_PNG
+    };
+    Image::from_bytes(bytes).expect("embedded tray PNG should be valid")
 }
 
 fn sync_tray_status(app: &tauri::AppHandle, paused: bool) {
@@ -218,7 +188,7 @@ fn sync_tray_status(app: &tauri::AppHandle, paused: bool) {
         let _ = item.set_text(tray_pause_label(paused));
     }
     if let Some(tray) = app.tray_by_id(TRAY_ID) {
-        let _ = tray.set_icon(Some(build_tray_icon(paused)));
+        let _ = tray.set_icon_templated(Some(build_tray_icon(paused)));
         let _ = tray.set_tooltip(Some(tray_tooltip(paused)));
     }
 }
@@ -433,8 +403,25 @@ fn get_storage_stats(state: State<'_, AppState>) -> Result<StorageStatsDto, Stri
     build_storage_stats_dto(&state)
 }
 
+#[cfg(target_os = "macos")]
+const APP_ICON_PNG: &[u8] = include_bytes!("../icons/icon.png");
+
+#[cfg(target_os = "macos")]
+fn apply_dock_policy(app: &tauri::AppHandle, show_dock_icon: bool) {
+    let policy = if show_dock_icon {
+        tauri::ActivationPolicy::Regular
+    } else {
+        tauri::ActivationPolicy::Accessory
+    };
+    let _ = app.set_activation_policy(policy);
+    if show_dock_icon {
+        draftback_macos::set_app_dock_icon(APP_ICON_PNG);
+    }
+}
+
 #[tauri::command]
 fn update_settings(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
     settings: StorageSettings,
 ) -> Result<StorageStatsDto, String> {
@@ -445,6 +432,10 @@ fn update_settings(
     if let Ok(mut guard) = state.settings.lock() {
         *guard = clean;
     }
+    #[cfg(target_os = "macos")]
+    apply_dock_policy(&app, clean.show_dock_icon);
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
     state
         .ignore_option_shortcuts
         .store(clean.ignore_option_shortcuts, Ordering::Release);
@@ -540,6 +531,11 @@ fn copy_to_clipboard(text: String) -> Result<(), String> {
 #[tauri::command]
 fn hide_window(window: tauri::Window) {
     let _ = window.close();
+}
+
+#[tauri::command]
+fn quit_app(app: tauri::AppHandle) {
+    app.exit(0);
 }
 
 const REPO_URL: &str = "https://github.com/sonnguyen2000-github/draftback";
@@ -950,7 +946,10 @@ fn main() {
         )
         .setup(move |app| {
             #[cfg(target_os = "macos")]
-            let _ = app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+            {
+                draftback_macos::set_app_dock_icon(APP_ICON_PNG);
+                apply_dock_policy(app.handle(), initial_settings.show_dock_icon);
+            }
 
             let _ = app.global_shortcut().register(shortcut);
 
@@ -969,7 +968,7 @@ fn main() {
                 .build()?;
 
             let _tray = TrayIconBuilder::with_id(TRAY_ID)
-                .icon(build_tray_icon(false))
+                .icon_templated(build_tray_icon(false))
                 .tooltip(tray_tooltip(false))
                 .menu(&menu)
                 .show_menu_on_left_click(false)
@@ -1018,15 +1017,23 @@ fn main() {
             clear_all_drafts,
             toggle_pause,
             copy_to_clipboard,
-            hide_window
+            hide_window,
+            quit_app
         ])
         .build(tauri::generate_context!())
         .expect("error while building draftback application")
-        .run(|_app_handle, event| {
-            if let tauri::RunEvent::ExitRequested { api, code, .. } = event
-                && code.is_none()
-            {
-                api.prevent_exit();
+        .run(|app_handle, event| {
+            #[cfg(not(target_os = "macos"))]
+            let _ = app_handle;
+            match event {
+                tauri::RunEvent::ExitRequested { api, code, .. } if code.is_none() => {
+                    api.prevent_exit();
+                }
+                #[cfg(target_os = "macos")]
+                tauri::RunEvent::Reopen { .. } => {
+                    open_main_window(app_handle, "drafts");
+                }
+                _ => {}
             }
         });
 }
@@ -1034,7 +1041,7 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::{
-        BoundedIconCache, build_tray_icon_rgba, encode_base64, is_allowed_external_url,
+        BoundedIconCache, build_tray_icon, encode_base64, is_allowed_external_url,
         parse_decode_mode, record_to_dto, tray_pause_label, tray_tooltip,
     };
     use draftback_core::{AppContext, DecodeMode, DraftRecord};
@@ -1061,16 +1068,34 @@ mod tests {
     }
 
     #[test]
-    fn tray_icon_renders_green_for_active_and_yellow_for_paused() {
-        let active = build_tray_icon_rgba(false);
-        let paused = build_tray_icon_rgba(true);
-        assert_eq!(active.len(), 32 * 32 * 4);
-        assert_eq!(paused.len(), 32 * 32 * 4);
+    fn tray_template_icons_are_monochrome_and_distinct() {
+        let active = build_tray_icon(false);
+        let paused = build_tray_icon(true);
+        assert_eq!((active.width(), active.height()), (44, 44));
+        assert_eq!((paused.width(), paused.height()), (44, 44));
+        assert_ne!(active.rgba(), paused.rgba());
 
-        // Pixel (25, 25) sits at the center of the status dot.
-        let dot_idx = (25 * 32 + 25) * 4;
-        assert_eq!(&active[dot_idx..dot_idx + 4], &[34, 197, 94, 255]);
-        assert_eq!(&paused[dot_idx..dot_idx + 4], &[250, 204, 21, 255]);
+        let mut active_visible = 0usize;
+        for px in active.rgba().chunks_exact(4) {
+            if px[3] > 0 {
+                active_visible += 1;
+                assert_eq!(px[0], 0);
+                assert_eq!(px[1], 0);
+                assert_eq!(px[2], 0);
+            }
+        }
+        assert!(active_visible > 50);
+
+        let mut paused_visible = 0usize;
+        for px in paused.rgba().chunks_exact(4) {
+            if px[3] > 0 {
+                paused_visible += 1;
+                assert_eq!(px[0], 0);
+                assert_eq!(px[1], 0);
+                assert_eq!(px[2], 0);
+            }
+        }
+        assert!(paused_visible > 50);
     }
 
     #[test]

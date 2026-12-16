@@ -4,8 +4,11 @@ use std::ptr;
 
 use objc2::AnyThread;
 use objc2::rc::autoreleasepool;
-use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep, NSRunningApplication, NSWorkspace};
-use objc2_foundation::{NSDictionary, NSPoint, NSRect, NSSize, NSString};
+use objc2_app_kit::{
+    NSApplication, NSBitmapImageFileType, NSBitmapImageRep, NSImage, NSRunningApplication,
+    NSWorkspace,
+};
+use objc2_foundation::{MainThreadMarker, NSData, NSDictionary, NSPoint, NSRect, NSSize, NSString};
 
 /// Metadata for the currently active macOS application.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -72,4 +75,22 @@ pub fn app_icon_png_bytes(bundle_id: &str) -> Option<Vec<u8>> {
         }?;
         Some(png.to_vec())
     })
+}
+
+/// Sets the macOS Dock / Cmd+Tab application icon from embedded PNG bytes.
+pub fn set_app_dock_icon(png_bytes: &[u8]) {
+    if png_bytes.is_empty() {
+        return;
+    }
+    autoreleasepool(|_| {
+        let Some(mtm) = MainThreadMarker::new() else {
+            return;
+        };
+        let data = NSData::with_bytes(png_bytes);
+        if let Some(image) = NSImage::initWithData(NSImage::alloc(), &data) {
+            unsafe {
+                NSApplication::sharedApplication(mtm).setApplicationIconImage(Some(&image));
+            }
+        }
+    });
 }

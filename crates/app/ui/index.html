@@ -11,20 +11,28 @@
       <header class="topbar">
         <div class="segmented" role="tablist" aria-label="Views">
           <button id="tabDraftsBtn" class="seg-btn active" role="tab" aria-selected="true">
-            Drafts
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M11 9V13.5C11 13.7761 11.2239 14 11.5 14H15M3 12C3 16.9706 7.02944 21 12 21C16.9706 21 21 16.9706 21 12C21 7.02944 16.9706 3 12 3C9.4054 3 7.06724 4.09792 5.42477 5.85452M5.09726 3.04202V5.224C5.09726 5.77629 5.54497 6.224 6.09726 6.224H8.27924" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span>Drafts</span>
           </button>
           <button id="tabSettingsBtn" class="seg-btn" role="tab" aria-selected="false">
-            Settings
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M15 11.9996C15 13.6565 13.6569 14.9996 12 14.9996C10.3431 14.9996 9 13.6565 9 11.9996C9 10.3428 10.3431 8.99961 12 8.99961C13.6569 8.99961 15 10.3428 15 11.9996ZM15.8152 3.80952L17.1848 4.60025C18.0023 5.07226 18.2824 6.11764 17.8104 6.93519C17.1525 8.07471 17.9749 9.49912 19.2907 9.49912C20.2347 9.49912 21 10.2644 21 11.2084V12.7899C21 13.7339 20.2347 14.4991 19.2907 14.4991C17.975 14.4991 17.1526 15.9235 17.8105 17.0629C18.2824 17.8804 18.0023 18.9258 17.1848 19.3977L15.8152 20.1885C14.9977 20.6605 13.9523 20.3804 13.4803 19.5629C12.8224 18.4234 11.1776 18.4235 10.5198 19.563C10.0477 20.3805 9.0023 20.6607 8.18474 20.1887L6.81523 19.398C5.99769 18.926 5.71757 17.8806 6.18958 17.0631C6.84749 15.9235 6.02511 14.4991 4.70929 14.4991C3.76528 14.4991 3 13.7338 3 12.7898L3 11.2085C3 10.2644 3.76529 9.49912 4.70933 9.49912C6.02518 9.49912 6.84756 8.07464 6.18963 6.93508C5.7176 6.1175 5.99771 5.07203 6.8153 4.6L8.18473 3.80936C9.00229 3.33734 10.0477 3.6175 10.5198 4.43507C11.1776 5.57457 12.8224 5.57465 13.4803 4.43515C13.9523 3.61763 14.9977 3.33752 15.8152 3.80952Z" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" />
+            </svg>
+            <span>Settings</span>
           </button>
           <button id="tabAboutBtn" class="seg-btn" role="tab" aria-selected="false">
-            About
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M12 7.5V13.5M12 16.5V16.51M21 12C21 16.9706 16.9706 21 12 21C7.02944 21 3 16.9706 3 12C3 7.02944 7.02944 3 12 3C16.9706 3 21 7.02944 21 12Z" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" />
+            </svg>
+            <span>About</span>
           </button>
         </div>
 
         <div id="searchWrap" class="search-wrap">
-          <svg class="search-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-            <circle cx="7" cy="7" r="4.75" stroke="currentColor" stroke-width="1.4" />
-            <path d="M10.6 10.6L13.75 13.75" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+          <svg class="search-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M16.5 16.5L20.9963 21M19 11C19 6.58172 15.4183 3 11 3C6.58172 3 3 6.58172 3 11C3 15.4183 6.58172 19 11 19C13.3438 19 15.4522 17.9921 16.9154 16.386C18.2104 14.9645 19 13.0745 19 11Z" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" />
           </svg>
           <input
             id="searchInput"
@@ -42,7 +50,13 @@
             <button class="seg-btn mode-btn" data-mode="vni">VNI</button>
             <button class="seg-btn mode-btn" data-mode="raw">Raw</button>
           </div>
-          <button id="pauseBtn" class="btn">Pause</button>
+          <button id="pauseBtn" class="btn">
+            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path id="pauseIconPath" d="M4 6.5V17.5C4 18.8807 5.11929 20 6.5 20H7.5C8.88071 20 10 18.8807 10 17.5V6.5C10 5.11929 8.88071 4 7.5 4H6.5C5.11929 4 4 5.11929 4 6.5ZM14 6.5V17.5C14 18.8807 15.1193 20 16.5 20H17.5C18.8807 20 20 18.8807 20 17.5V6.5C20 5.11929 18.8807 4 17.5 4H16.5C15.1193 4 14 5.11929 14 6.5Z" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" />
+            </svg>
+            <span id="pauseLabel">Pause</span>
+          </button>
+          <button id="quitBtn" class="btn danger" title="Quit draftback">Quit</button>
         </div>
       </header>
 
@@ -65,9 +79,8 @@
               <kbd>⎋</kbd> close
             </span>
             <button id="copyBtn" class="btn primary" disabled>
-              <svg class="btn-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                <rect x="5.5" y="5.5" width="7.5" height="8.5" rx="1.5" stroke="currentColor" stroke-width="1.35" />
-                <path d="M10.5 5.5V3.5C10.5 2.67 9.83 2 9 2H4.5C3.67 2 3 2.67 3 3.5V9.5C3 10.33 3.67 11 4.5 11H5.5" stroke="currentColor" stroke-width="1.35" />
+              <svg class="btn-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M9 16H7C4.79086 16 3 14.2091 3 12V8C3 5.79086 4.79086 4 7 4H11C13.2091 4 15 5.79086 15 8M9 16V12C9 9.79086 10.7909 8 13 8H17.5714C19.465 8 21 9.53502 21 11.4286V16C21 18.2091 19.2091 20 17 20H13C10.7909 20 9 18.2091 9 16Z" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" />
               </svg>
               <span>Copy</span>
             </button>
@@ -96,6 +109,16 @@
             </div>
             <span class="switch">
               <input id="showAdvancedInput" type="checkbox" />
+              <span class="switch-track"></span>
+            </span>
+          </label>
+          <label class="setting-row clickable">
+            <div class="setting-label">
+              <span>Show Dock icon</span>
+              <span class="setting-desc">Show draftback in the macOS Dock and Cmd+Tab switcher</span>
+            </div>
+            <span class="switch">
+              <input id="showDockIconInput" type="checkbox" />
               <span class="switch-track"></span>
             </span>
           </label>
@@ -149,7 +172,7 @@
       <section id="aboutView" class="about-view hidden">
         <div class="about-hero">
           <div class="about-logo" aria-hidden="true">
-            <span class="about-logo-core"></span>
+            <img src="app-icon.png" alt="draftback icon" class="about-logo-img" />
           </div>
           <div class="about-title-row">
             <h2 class="about-name">draftback</h2>
@@ -178,9 +201,25 @@
         </div>
 
         <div class="about-actions">
-          <button id="repoBtn" class="btn">GitHub Repo</button>
-          <button id="copyDiagBtn" class="btn">Copy Diagnostics</button>
-          <button id="reportBugBtn" class="btn primary">Report a Bug</button>
+          <button id="repoBtn" class="btn">
+            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M12 3.25C12.4142 3.25 12.75 3.58579 12.75 4C12.75 4.41421 12.4142 4.75 12 4.75H10C7.10051 4.75 4.75 7.1005 4.75 10V14C4.75 16.8995 7.10051 19.25 10 19.25H14C16.8995 19.25 19.25 16.8995 19.25 14V12C19.25 11.5858 19.5858 11.25 20 11.25C20.4142 11.25 20.75 11.5858 20.75 12V14C20.75 17.7279 17.7279 20.75 14 20.75H10C6.27208 20.75 3.25 17.7279 3.25 14V10C3.25 6.27208 6.27208 3.25 10 3.25H12Z" fill="currentColor" />
+              <path d="M19.5 1.75C21.0188 1.75 22.25 2.98122 22.25 4.5V7.5C22.25 7.80335 22.0674 8.07727 21.7871 8.19336C21.507 8.30913 21.1841 8.24463 20.9697 8.03027L19.0244 6.08496L14.0791 11.0303C13.7862 11.3231 13.3114 11.3231 13.0186 11.0303C12.7257 10.7374 12.7257 10.2626 13.0186 9.96973L17.9639 5.02441L15.9697 3.03027C15.7555 2.81584 15.6908 2.49296 15.8066 2.21289C15.9227 1.93281 16.1969 1.75023 16.5 1.75H19.5Z" fill-rule="evenodd" clip-rule="evenodd" fill="currentColor" />
+            </svg>
+            <span>GitHub Repo</span>
+          </button>
+          <button id="copyDiagBtn" class="btn">
+            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M9 16H7C4.79086 16 3 14.2091 3 12V8C3 5.79086 4.79086 4 7 4H11C13.2091 4 15 5.79086 15 8M9 16V12C9 9.79086 10.7909 8 13 8H17.5714C19.465 8 21 9.53502 21 11.4286V16C21 18.2091 19.2091 20 17 20H13C10.7909 20 9 18.2091 9 16Z" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" />
+            </svg>
+            <span>Copy Diagnostics</span>
+          </button>
+          <button id="reportBugBtn" class="btn primary">
+            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M15 6C15 4.34315 13.6569 3 12 3C10.3431 3 9 4.34315 9 6M12 21C15.866 21 19 17.866 19 14V11C19 8.23858 16.7614 6 14 6H10C7.23858 6 5 8.23858 5 11V14C5 17.866 8.13401 21 12 21ZM12 21V15M19 13H21M19 9.5L21 7.5M19 16.5L21 18.5M5 13H3M5 9.5L3 7.5M5 16.5L3 18.5" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" />
+            </svg>
+            <span>Report a Bug</span>
+          </button>
         </div>
       </section>
 
