@@ -5,7 +5,7 @@
 100% offline, open-source desktop draft-recovery daemon written in Rust (**macOS first**, structured for Windows/Linux expansion). Recovers unsaved or unsubmitted input within a configurable retention window (24h–48h, capped by RAM/disk budget).
 
 - **Hybrid Capture**:
-  1. **Primary (`AXValue` snapshots)**: Poll on 100ms, debounce 1.2s, flush immediately on app/window focus change. Enable `AXManualAccessibility = true` once per PID for Chromium/Electron apps. Use **baseline-on-focus** so read-only viewing emits nothing, and cap oversized documents at 64 KiB around the edited region.
+  1. **Primary (`AXValue` snapshots)**: Poll on 150ms (app) / 100ms (CLI), debounce 600ms, flush immediately on app/window focus change. Enable `AXManualAccessibility = true` once per PID for Chromium/Electron apps. Use **baseline-on-focus** so read-only viewing emits nothing, and cap oversized documents at 64 KiB around the edited region.
   2. **Fallback (`CGEventTap` + `vi` decoder)**: Listen-only `kCGHIDEventTap` (falling back to `kCGSessionEventTap`) captures physical keystrokes, filters out synthetic IME events (`source_pid != 0`) and `Command`/`Control` shortcuts, and decodes offline in `Raw` / `Telex` / `Vni` modes via `vi`.
 - **Privacy & Security**:
   - Skip `AXSecureTextField` (role/subrole) and denylisted bundle IDs (`1Password`, `Bitwarden`, `Keychain Access`) before reading `AXValue` or buffering fallback keys.
@@ -44,8 +44,8 @@
 - [x] **Step 4 — Desktop UI (`draftback-app`)**:
   - Tauri v2 menu bar / tray app (`ActivationPolicy::Accessory`) + **Lazy WebView** (creates `main` window on `Cmd+Shift+D` / tray click, destroys on close/`Esc`/copy; ~4.4 MiB idle footprint).
   - Background hybrid capture daemon (`AXValue` + `CGEventTap` + `DraftStore`) with self-app exclusion and Pause/Resume.
-  - Raw / Telex / VNI live view toggle, FTS5 search, keyboard navigation, and clipboard copy.
-  - Configurable `StorageSettings` (`ttl_hours`, `max_disk_mb`, `max_ram_cache_mb`, `ignore_option_shortcuts` persisted in `settings.json`), `BoundedIconCache`, SQLite `PRAGMA cache_size`, and UI Limits panel (`Save & Apply`, `Prune Now`, `Clear All`).
+  - Raw / Telex / VNI live view toggle (Advanced mode), Basic/Advanced UI toggle (`show_advanced`), dedicated Settings tab + `Settings...` tray menu item, FTS5 search, keyboard navigation, and clipboard copy.
+  - Configurable `StorageSettings` (`ttl_hours`, `max_disk_mb`, `max_ram_cache_mb`, `ignore_option_shortcuts`, `show_advanced` persisted in `settings.json`), `BoundedIconCache`, SQLite `PRAGMA cache_size`, and Settings actions (`Save & Apply`, `Prune Now`, `Clear All`).
 
 ## Ideas & Backlog
 
