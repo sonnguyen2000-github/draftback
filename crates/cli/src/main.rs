@@ -235,8 +235,8 @@ fn run_macos(cmd: Option<&str>, debug: bool, decode_mode: DecodeMode) -> ExitCod
             };
 
             let privacy = PrivacyConfig::default();
-            let mut debouncer = DraftDebouncer::new(1200);
-            let mut keystroke_buffer = KeystrokeBuffer::new(1200, DEFAULT_MAX_SNAPSHOT_BYTES);
+            let mut debouncer = DraftDebouncer::new(600);
+            let mut keystroke_buffer = KeystrokeBuffer::new(600, DEFAULT_MAX_SNAPSHOT_BYTES);
             let tap_handle = match capture.start_keystroke_tap(debug) {
                 Ok(handle) => Some(handle),
                 Err(err) => {
@@ -249,7 +249,7 @@ fn run_macos(cmd: Option<&str>, debug: bool, decode_mode: DecodeMode) -> ExitCod
                 None;
             let mut last_prune_ms = current_timestamp_ms();
             println!(
-                "watching focused text inputs (poll 100ms, debounce 1200ms, fallback={}, mode={}, store={})...",
+                "watching focused text inputs (poll 100ms, debounce 600ms, fallback={}, mode={}, store={})...",
                 tap_handle.is_some(),
                 decode_mode.as_str(),
                 store.is_some()

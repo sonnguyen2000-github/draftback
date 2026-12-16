@@ -528,19 +528,28 @@ fn hide_window(window: tauri::Window) {
     let _ = window.close();
 }
 
-fn toggle_main_window(app: &tauri::AppHandle) {
+fn open_main_window(app: &tauri::AppHandle, open_settings: bool) {
     if let Some(win) = app.get_webview_window("main") {
-        let _ = win.close();
+        let _ = win.set_focus();
+        if open_settings {
+            let _ = app.emit("draftback://open-settings", ());
+        }
         return;
     }
+
+    let url = if open_settings {
+        "index.html?tab=settings"
+    } else {
+        "index.html"
+    };
 
     if let Ok(win) = tauri::WebviewWindowBuilder::new(
         app,
         "main",
-        tauri::WebviewUrl::App("index.html".into()),
+        tauri::WebviewUrl::App(url.into()),
     )
     .title("draftback")
-    .inner_size(720.0, 500.0)
+    .inner_size(740.0, 520.0)
     .center()
     .always_on_top(true)
     .resizable(true)
@@ -549,6 +558,14 @@ fn toggle_main_window(app: &tauri::AppHandle) {
     {
         let _ = win.set_focus();
     }
+}
+
+fn toggle_main_window(app: &tauri::AppHandle) {
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.close();
+        return;
+    }
+    open_main_window(app, false);
 }
 
 #[cfg(target_os = "macos")]
@@ -563,8 +580,8 @@ fn spawn_capture_loop(
         .spawn(move || {
             let capture = draftback_macos::MacOsCapture::new();
             let privacy = PrivacyConfig::default();
-            let mut debouncer = DraftDebouncer::new(1200);
-            let mut keystroke_buffer = KeystrokeBuffer::new(1200, DEFAULT_MAX_SNAPSHOT_BYTES);
+            let mut debouncer = DraftDebouncer::new(600);
+            let mut keystroke_buffer = KeystrokeBuffer::new(600, DEFAULT_MAX_SNAPSHOT_BYTES);
             let tap_handle = capture.start_keystroke_tap(false).ok();
             let self_pid = std::process::id() as i32;
             let mut last_prune_ms = current_timestamp_ms();
@@ -590,7 +607,7 @@ fn spawn_capture_loop(
                         if let Some(tap) = tap_handle.as_ref() {
                             let _ = tap.try_recv_all();
                         }
-                        std::thread::sleep(std::time::Duration::from_millis(250));
+                        std::thread::sleep(std::time::Duration::from_millis(150));
                         continue;
                     }
                     Ok(CaptureStep::Blocked | CaptureStep::None) => {
@@ -645,7 +662,7 @@ fn spawn_capture_loop(
                     last_prune_ms = flush_now_ms;
                 }
 
-                std::thread::sleep(std::time::Duration::from_millis(250));
+                std::thread::sleep(std::time::Duration::from_millis(150));
             }
         })
         .expect("failed to spawn capture daemon thread");
@@ -752,6 +769,7 @@ fn main() {
 
             let open_item =
                 MenuItemBuilder::with_id("open", "Open Quick Search (Cmd+Shift+D)").build(app)?;
+            let settings_item = MenuItemBuilder::with_id("settings", "Settings...").build(app)?;
             let pause_item =
                 MenuItemBuilder::with_id("toggle_pause", tray_pause_label(false)).build(app)?;
             let quit_item = MenuItemBuilder::with_id("quit", "Quit draftback").build(app)?;
@@ -759,7 +777,7 @@ fn main() {
                 *guard = Some(pause_item.clone());
             }
             let menu = MenuBuilder::new(app)
-                .items(&[&open_item, &pause_item, &quit_item])
+                .items(&[&open_item, &settings_item, &pause_item, &quit_item])
                 .build()?;
 
             let _tray = TrayIconBuilder::with_id(TRAY_ID)
@@ -769,6 +787,7 @@ fn main() {
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id().as_ref() {
                     "open" => toggle_main_window(app),
+                    "settings" => open_main_window(app, true),
                     "toggle_pause" => {
                         let state = app.state::<AppState>();
                         let next = !state.paused.load(Ordering::Acquire);
