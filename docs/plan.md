@@ -44,8 +44,8 @@
 - [x] **Step 4 — Desktop UI (`draftback-app`)**:
   - Tauri v2 menu bar / tray app (`ActivationPolicy::Accessory`) + **Lazy WebView** (creates `main` window on `Cmd+Shift+D` / tray click, destroys on close/`Esc`/copy; ~4.4 MiB idle footprint).
   - Background hybrid capture daemon (`AXValue` + `CGEventTap` + `DraftStore`) with self-app exclusion and Pause/Resume.
-  - Raw / Telex / VNI live view toggle (Advanced mode), Basic/Advanced UI toggle (`show_advanced`), dedicated Settings tab + `Settings...` tray menu item, FTS5 search, keyboard navigation, and clipboard copy.
-  - Configurable `StorageSettings` (`ttl_hours`, `max_disk_mb`, `max_ram_cache_mb`, `ignore_option_shortcuts`, `show_advanced` persisted in `settings.json`), `BoundedIconCache`, SQLite `PRAGMA cache_size`, and Settings actions (`Save & Apply`, `Prune Now`, `Clear All`).
+  - Native macOS / Raycast UI theme (`System` / `Dark` / `Light`), date-grouped draft list, `<kbd>` keycaps, thin SVG icons, Basic/Advanced toggle (`show_advanced`), dedicated Settings & About tabs (`Settings...` / `About draftback` tray menu items, GitHub Repo, pre-filled Report a Bug, Copy Diagnostics), FTS5 search, keyboard navigation, and clipboard copy toast.
+  - Configurable `StorageSettings` (`ttl_hours`, `max_disk_mb`, `max_ram_cache_mb`, `ignore_option_shortcuts`, `show_advanced`, `theme` persisted in `settings.json`), `BoundedIconCache`, SQLite `PRAGMA cache_size`, and Settings actions (`Save & Apply`, `Prune Now`, `Clear All`).
 
 ## Ideas & Backlog
 

@@ -16,9 +16,16 @@
           <button id="tabSettingsBtn" class="seg-btn" role="tab" aria-selected="false">
             Settings
           </button>
+          <button id="tabAboutBtn" class="seg-btn" role="tab" aria-selected="false">
+            About
+          </button>
         </div>
 
         <div id="searchWrap" class="search-wrap">
+          <svg class="search-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <circle cx="7" cy="7" r="4.75" stroke="currentColor" stroke-width="1.4" />
+            <path d="M10.6 10.6L13.75 13.75" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+          </svg>
           <input
             id="searchInput"
             type="search"
@@ -50,26 +57,61 @@
           <div id="previewMeta" class="preview-meta">Select a draft</div>
           <pre id="previewText" class="preview-text"></pre>
           <footer class="preview-footer">
-            <span class="hint">Up/Down: navigate · Enter: copy &amp; close · Esc: close</span>
-            <button id="copyBtn" class="btn primary" disabled>Copy</button>
+            <span class="hint-keys">
+              <kbd>↑</kbd><kbd>↓</kbd> navigate
+              <span class="sep">·</span>
+              <kbd>↵</kbd> copy &amp; close
+              <span class="sep">·</span>
+              <kbd>⎋</kbd> close
+            </span>
+            <button id="copyBtn" class="btn primary" disabled>
+              <svg class="btn-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <rect x="5.5" y="5.5" width="7.5" height="8.5" rx="1.5" stroke="currentColor" stroke-width="1.35" />
+                <path d="M10.5 5.5V3.5C10.5 2.67 9.83 2 9 2H4.5C3.67 2 3 2.67 3 3.5V9.5C3 10.33 3.67 11 4.5 11H5.5" stroke="currentColor" stroke-width="1.35" />
+              </svg>
+              <span>Copy</span>
+            </button>
           </footer>
         </section>
       </main>
 
       <section id="settingsView" class="settings-view hidden">
         <div class="settings-card">
-          <h3>Display</h3>
-          <label class="setting-checkbox">
-            <input id="showAdvancedInput" type="checkbox" />
-            <span>Show advanced details (capture source, window title, Telex/VNI/Raw, diagnostics)</span>
+          <h3>Appearance</h3>
+          <div class="setting-row">
+            <div class="setting-label">
+              <span>Theme</span>
+              <span class="setting-desc">Match macOS or lock to Dark / Light</span>
+            </div>
+            <div class="segmented" role="group" aria-label="Theme">
+              <button class="seg-btn theme-btn active" data-theme="system">System</button>
+              <button class="seg-btn theme-btn" data-theme="dark">Dark</button>
+              <button class="seg-btn theme-btn" data-theme="light">Light</button>
+            </div>
+          </div>
+          <label class="setting-row clickable">
+            <div class="setting-label">
+              <span>Show advanced details</span>
+              <span class="setting-desc">Display capture source, window title, Telex/VNI/Raw, and diagnostics</span>
+            </div>
+            <span class="switch">
+              <input id="showAdvancedInput" type="checkbox" />
+              <span class="switch-track"></span>
+            </span>
           </label>
         </div>
 
         <div class="settings-card">
           <h3>Capture &amp; Privacy</h3>
-          <label class="setting-checkbox">
-            <input id="ignoreOptionInput" type="checkbox" />
-            <span>Ignore Option (⌥) shortcuts in fallback (prevents symbols like ˚)</span>
+          <label class="setting-row clickable">
+            <div class="setting-label">
+              <span>Ignore Option (⌥) shortcuts in fallback</span>
+              <span class="setting-desc">Prevents stray symbols like ˚ when triggering shortcuts</span>
+            </div>
+            <span class="switch">
+              <input id="ignoreOptionInput" type="checkbox" />
+              <span class="switch-track"></span>
+            </span>
           </label>
         </div>
 
@@ -104,11 +146,54 @@
         </div>
       </section>
 
+      <section id="aboutView" class="about-view hidden">
+        <div class="about-hero">
+          <div class="about-logo" aria-hidden="true">
+            <span class="about-logo-core"></span>
+          </div>
+          <div class="about-title-row">
+            <h2 class="about-name">draftback</h2>
+            <span id="aboutVersion" class="version-pill">v0.1.0</span>
+          </div>
+          <p class="about-tagline">100% offline, encrypted draft recovery for macOS.</p>
+        </div>
+
+        <div class="settings-card about-rows">
+          <div class="about-row">
+            <span class="about-key">Developer</span>
+            <span id="aboutDeveloper" class="about-val">sonnh (@sonnguyen2000-github)</span>
+          </div>
+          <div class="about-row">
+            <span class="about-key">Copyright</span>
+            <span id="aboutCopyright" class="about-val">© 2026 · MIT License</span>
+          </div>
+          <div class="about-row">
+            <span class="about-key">Platform</span>
+            <span id="aboutPlatform" class="about-val">macos</span>
+          </div>
+          <div class="about-row">
+            <span class="about-key">Security</span>
+            <span class="about-val">SQLCipher AES-256 · OS Keychain · Zero network calls</span>
+          </div>
+        </div>
+
+        <div class="about-actions">
+          <button id="repoBtn" class="btn">GitHub Repo</button>
+          <button id="copyDiagBtn" class="btn">Copy Diagnostics</button>
+          <button id="reportBugBtn" class="btn primary">Report a Bug</button>
+        </div>
+      </section>
+
       <footer class="statusbar">
-        <span id="statusText">Loading...</span>
+        <span class="status-left">
+          <span id="statusDot" class="status-dot active"></span>
+          <span id="statusText">Loading...</span>
+        </span>
         <span id="shortcutText">Cmd+Shift+D</span>
       </footer>
     </div>
+
+    <div id="toast" class="toast hidden">Copied to clipboard</div>
     <script src="app.js"></script>
   </body>
 </html>

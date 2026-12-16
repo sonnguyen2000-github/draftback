@@ -2,21 +2,28 @@ const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 
 let currentMode = "telex";
+let currentTheme = "system";
 let activeTab = "drafts";
 let showAdvanced = false;
 let drafts = [];
 let selectedIndex = 0;
 let searchTimer = null;
+let settingsHintTimer = null;
+let toastTimer = null;
+let clearArmed = false;
+let clearArmTimer = null;
 const iconCache = new Map();
 const iconPending = new Set();
 
 const tabDraftsBtn = document.getElementById("tabDraftsBtn");
 const tabSettingsBtn = document.getElementById("tabSettingsBtn");
+const tabAboutBtn = document.getElementById("tabAboutBtn");
 const searchWrap = document.getElementById("searchWrap");
 const searchInput = document.getElementById("searchInput");
 const modeGroup = document.getElementById("modeGroup");
 const draftsView = document.getElementById("draftsView");
 const settingsView = document.getElementById("settingsView");
+const aboutView = document.getElementById("aboutView");
 
 const draftList = document.getElementById("draftList");
 const previewMeta = document.getElementById("previewMeta");
@@ -25,8 +32,10 @@ const copyBtn = document.getElementById("copyBtn");
 const pauseBtn = document.getElementById("pauseBtn");
 const permissionBanner = document.getElementById("permissionBanner");
 const grantBtn = document.getElementById("grantBtn");
+const statusDot = document.getElementById("statusDot");
 const statusText = document.getElementById("statusText");
 const shortcutText = document.getElementById("shortcutText");
+const toast = document.getElementById("toast");
 
 const showAdvancedInput = document.getElementById("showAdvancedInput");
 const ignoreOptionInput = document.getElementById("ignoreOptionInput");
@@ -39,9 +48,32 @@ const clearAllBtn = document.getElementById("clearAllBtn");
 const saveSettingsBtn = document.getElementById("saveSettingsBtn");
 const settingsSavedHint = document.getElementById("settingsSavedHint");
 
+const aboutVersion = document.getElementById("aboutVersion");
+const aboutDeveloper = document.getElementById("aboutDeveloper");
+const aboutCopyright = document.getElementById("aboutCopyright");
+const aboutPlatform = document.getElementById("aboutPlatform");
+const repoBtn = document.getElementById("repoBtn");
+const copyDiagBtn = document.getElementById("copyDiagBtn");
+const reportBugBtn = document.getElementById("reportBugBtn");
+
+let cachedAboutInfo = null;
+let cachedStatus = null;
+
 function formatTime(ms) {
   if (!ms) return "";
   return new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
+
+function formatDateGroup(ms) {
+  if (!ms) return "Earlier";
+  const d = new Date(ms);
+  const now = new Date();
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const startOfDay = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const diffDays = Math.round((startOfToday - startOfDay) / 86_400_000);
+  if (diffDays === 0) return "Today";
+  if (diffDays === 1) return "Yesterday";
+  return d.toLocaleDateString([], { month: "short", day: "numeric" });
 }
 
 function formatBytes(bytes) {
@@ -50,24 +82,66 @@ function formatBytes(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+function applyTheme(theme) {
+  currentTheme = theme === "dark" || theme === "light" ? theme : "system";
+  if (currentTheme === "system") {
+    delete document.documentElement.dataset.theme;
+  } else {
+    document.documentElement.dataset.theme = currentTheme;
+  }
+  document.querySelectorAll(".theme-btn").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.theme === currentTheme);
+  });
+}
+
+function showToast(msg) {
+  clearTimeout(toastTimer);
+  toast.textContent = msg;
+  toast.classList.remove("hidden");
+  toastTimer = setTimeout(() => {
+    toast.classList.add("hidden");
+  }, 1200);
+}
+
+function showSettingsHint(msg) {
+  clearTimeout(settingsHintTimer);
+  settingsSavedHint.textContent = msg;
+  settingsHintTimer = setTimeout(() => {
+    settingsSavedHint.textContent = "";
+  }, 3000);
+}
+
+function resetClearArm() {
+  clearArmed = false;
+  clearTimeout(clearArmTimer);
+  clearAllBtn.textContent = "Clear All";
+}
+
 function setActiveTab(tab) {
   activeTab = tab;
   const isDrafts = tab === "drafts";
+  const isSettings = tab === "settings";
+  const isAbout = tab === "about";
 
   tabDraftsBtn.classList.toggle("active", isDrafts);
   tabDraftsBtn.setAttribute("aria-selected", String(isDrafts));
-  tabSettingsBtn.classList.toggle("active", !isDrafts);
-  tabSettingsBtn.setAttribute("aria-selected", String(!isDrafts));
+  tabSettingsBtn.classList.toggle("active", isSettings);
+  tabSettingsBtn.setAttribute("aria-selected", String(isSettings));
+  tabAboutBtn.classList.toggle("active", isAbout);
+  tabAboutBtn.setAttribute("aria-selected", String(isAbout));
 
   draftsView.classList.toggle("hidden", !isDrafts);
-  settingsView.classList.toggle("hidden", isDrafts);
+  settingsView.classList.toggle("hidden", !isSettings);
+  aboutView.classList.toggle("hidden", !isAbout);
   searchWrap.classList.toggle("hidden", !isDrafts);
   modeGroup.classList.toggle("hidden", !isDrafts || !showAdvanced);
 
   if (isDrafts) {
     searchInput.focus();
-  } else {
+  } else if (isSettings) {
     refreshStorageStats();
+  } else if (isAbout) {
+    refreshAboutInfo();
   }
 }
 
@@ -114,9 +188,11 @@ function createIconEl(item) {
 async function refreshStatus() {
   try {
     const status = await invoke("get_status");
+    cachedStatus = status;
     permissionBanner.classList.toggle("hidden", status.accessibility);
     pauseBtn.textContent = status.paused ? "Resume" : "Pause";
     shortcutText.textContent = status.shortcut;
+    statusDot.classList.toggle("paused", status.paused);
 
     if (showAdvanced) {
       const parts = [
@@ -155,16 +231,32 @@ function renderList() {
   draftList.innerHTML = "";
   if (drafts.length === 0) {
     const empty = document.createElement("li");
-    empty.className = "draft-item-snippet";
-    empty.style.padding = "12px";
-    empty.textContent = "No drafts found";
+    empty.className = "empty-state";
+    empty.textContent = searchInput.value.trim()
+      ? "No matching drafts found"
+      : "No drafts saved yet — start typing in any app";
     draftList.appendChild(empty);
     return;
   }
 
+  let lastGroup = null;
+  let selectedEl = null;
+
   drafts.forEach((item, idx) => {
+    const groupLabel = formatDateGroup(item.updated_at_ms);
+    if (groupLabel !== lastGroup) {
+      const header = document.createElement("li");
+      header.className = "date-group-label";
+      header.textContent = groupLabel;
+      draftList.appendChild(header);
+      lastGroup = groupLabel;
+    }
+
     const li = document.createElement("li");
     li.className = `draft-item${idx === selectedIndex ? " selected" : ""}`;
+    if (idx === selectedIndex) {
+      selectedEl = li;
+    }
 
     const head = document.createElement("div");
     head.className = "draft-item-head";
@@ -195,6 +287,10 @@ function renderList() {
     li.addEventListener("dblclick", () => copySelectedAndHide());
     draftList.appendChild(li);
   });
+
+  if (selectedEl) {
+    selectedEl.scrollIntoView({ block: "nearest" });
+  }
 }
 
 function renderPreview() {
@@ -202,6 +298,7 @@ function renderPreview() {
   if (!item) {
     previewMeta.textContent = "Select a draft";
     previewText.textContent = "";
+    previewText.classList.remove("mono");
     copyBtn.disabled = true;
     return;
   }
@@ -216,6 +313,7 @@ function renderPreview() {
   }
   previewMeta.append(createIconEl(item), label);
   previewText.textContent = item.text;
+  previewText.classList.toggle("mono", showAdvanced && currentMode === "raw");
   copyBtn.disabled = false;
 }
 
@@ -223,7 +321,10 @@ async function copySelectedAndHide() {
   const item = drafts[selectedIndex];
   if (!item) return;
   await invoke("copy_to_clipboard", { text: item.text });
-  await invoke("hide_window");
+  showToast("Copied to clipboard");
+  setTimeout(() => {
+    invoke("hide_window");
+  }, 140);
 }
 
 function applyDisplaySetting(advanced) {
@@ -240,6 +341,7 @@ function applyStatsDto(stats) {
   maxRamMbInput.value = stats.settings.max_ram_cache_mb;
   ignoreOptionInput.checked = stats.settings.ignore_option_shortcuts !== false;
   showAdvancedInput.checked = Boolean(stats.settings.show_advanced);
+  applyTheme(stats.settings.theme || "system");
   applyDisplaySetting(stats.settings.show_advanced);
 
   usageStatsText.textContent =
@@ -256,8 +358,66 @@ async function refreshStorageStats() {
   }
 }
 
+async function refreshAboutInfo() {
+  try {
+    const info = await invoke("get_about_info");
+    cachedAboutInfo = info;
+    aboutVersion.textContent = `v${info.version}`;
+    aboutDeveloper.textContent = info.developer;
+    aboutCopyright.textContent = `© ${info.year} · ${info.license} License`;
+    aboutPlatform.textContent = info.os_info;
+  } catch (_) {}
+}
+
+function buildDiagnosticsText() {
+  const info = cachedAboutInfo || { version: "0.1.0", os_info: "macos" };
+  const st = cachedStatus || {};
+  return [
+    `App: draftback v${info.version}`,
+    `Platform: ${info.os_info}`,
+    `Accessibility: ${st.accessibility ? "granted" : "denied"}`,
+    `Input Monitoring: ${st.input_monitoring ? "granted" : "denied"}`,
+    `Encrypted Store: ${st.store_ready ? "ready" : st.store_error || "unavailable"}`,
+    `Theme: ${currentTheme}`,
+  ].join("\n");
+}
+
 tabDraftsBtn.addEventListener("click", () => setActiveTab("drafts"));
 tabSettingsBtn.addEventListener("click", () => setActiveTab("settings"));
+tabAboutBtn.addEventListener("click", () => setActiveTab("about"));
+
+repoBtn.addEventListener("click", async () => {
+  const info = cachedAboutInfo || (await invoke("get_about_info"));
+  await invoke("open_external_url", { url: info.repo_url });
+});
+
+copyDiagBtn.addEventListener("click", async () => {
+  if (!cachedAboutInfo) {
+    await refreshAboutInfo();
+  }
+  await invoke("copy_to_clipboard", { text: buildDiagnosticsText() });
+  showToast("Diagnostics copied");
+});
+
+reportBugBtn.addEventListener("click", async () => {
+  if (!cachedAboutInfo) {
+    await refreshAboutInfo();
+  }
+  const info = cachedAboutInfo;
+  const body = [
+    "### Describe the bug",
+    "",
+    "### Steps to reproduce",
+    "1. ",
+    "",
+    "### Environment",
+    "```",
+    buildDiagnosticsText(),
+    "```",
+  ].join("\n");
+  const url = `${info.repo_url}/issues/new?title=${encodeURIComponent("[Bug]: ")}&body=${encodeURIComponent(body)}`;
+  await invoke("open_external_url", { url });
+});
 
 document.querySelectorAll(".mode-btn").forEach((btn) => {
   btn.addEventListener("click", () => {
@@ -265,6 +425,12 @@ document.querySelectorAll(".mode-btn").forEach((btn) => {
     document.querySelectorAll(".mode-btn").forEach((b) => b.classList.remove("active"));
     btn.classList.add("active");
     refreshDrafts();
+  });
+});
+
+document.querySelectorAll(".theme-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    applyTheme(btn.dataset.theme);
   });
 });
 
@@ -286,34 +452,58 @@ grantBtn.addEventListener("click", async () => {
 copyBtn.addEventListener("click", copySelectedAndHide);
 
 saveSettingsBtn.addEventListener("click", async () => {
-  const payload = {
-    ttl_hours: Number(ttlHoursInput.value) || 48,
-    max_disk_mb: Number(maxDiskMbInput.value) || 50,
-    max_ram_cache_mb: Number(maxRamMbInput.value) || 16,
-    ignore_option_shortcuts: ignoreOptionInput.checked,
-    show_advanced: showAdvancedInput.checked,
-  };
-  const stats = await invoke("update_settings", { settings: payload });
-  applyStatsDto(stats);
-  await refreshDrafts();
-  settingsSavedHint.textContent = "Saved";
-  setTimeout(() => {
-    settingsSavedHint.textContent = "";
-  }, 1500);
+  try {
+    const payload = {
+      ttl_hours: Number(ttlHoursInput.value) || 48,
+      max_disk_mb: Number(maxDiskMbInput.value) || 50,
+      max_ram_cache_mb: Number(maxRamMbInput.value) || 16,
+      ignore_option_shortcuts: ignoreOptionInput.checked,
+      show_advanced: showAdvancedInput.checked,
+      theme: currentTheme,
+    };
+    const stats = await invoke("update_settings", { settings: payload });
+    applyStatsDto(stats);
+    await refreshDrafts();
+    showSettingsHint("Saved");
+  } catch (err) {
+    showSettingsHint(`Save failed: ${err}`);
+  }
 });
 
 pruneBtn.addEventListener("click", async () => {
-  await invoke("prune_now");
-  await refreshStorageStats();
-  await refreshDrafts();
+  try {
+    const stats = await invoke("prune_now");
+    await refreshStorageStats();
+    await refreshDrafts();
+    const total = (stats.expired_deleted || 0) + (stats.cap_deleted || 0);
+    showSettingsHint(
+      total > 0
+        ? `Pruned ${stats.expired_deleted} expired, ${stats.cap_deleted} over quota`
+        : "Nothing to prune"
+    );
+  } catch (err) {
+    showSettingsHint(`Prune failed: ${err}`);
+  }
 });
 
 clearAllBtn.addEventListener("click", async () => {
-  if (!confirm("Delete all saved drafts and clear cached icons?")) return;
-  await invoke("clear_all_drafts");
-  iconCache.clear();
-  await refreshStorageStats();
-  await refreshDrafts();
+  if (!clearArmed) {
+    clearArmed = true;
+    clearAllBtn.textContent = "Confirm Clear All?";
+    clearTimeout(clearArmTimer);
+    clearArmTimer = setTimeout(resetClearArm, 4000);
+    return;
+  }
+  resetClearArm();
+  try {
+    const deleted = await invoke("clear_all_drafts");
+    iconCache.clear();
+    await refreshStorageStats();
+    await refreshDrafts();
+    showSettingsHint(`Cleared ${deleted} drafts`);
+  } catch (err) {
+    showSettingsHint(`Clear failed: ${err}`);
+  }
 });
 
 window.addEventListener("keydown", async (e) => {
@@ -352,8 +542,11 @@ window.addEventListener("focus", () => {
   refreshDrafts();
 });
 
-listen("draftback://open-settings", () => {
-  setActiveTab("settings");
+listen("draftback://open-tab", (event) => {
+  const tab = event.payload;
+  if (tab === "settings" || tab === "about" || tab === "drafts") {
+    setActiveTab(tab);
+  }
 });
 listen("draftback://draft-saved", refreshDrafts);
 listen("draftback://status-changed", refreshStatus);
@@ -362,10 +555,14 @@ async function init() {
   try {
     const settings = await invoke("get_settings");
     showAdvanced = Boolean(settings.show_advanced);
+    applyTheme(settings.theme || "system");
   } catch (_) {}
 
   const params = new URLSearchParams(window.location.search);
-  setActiveTab(params.get("tab") === "settings" ? "settings" : "drafts");
+  const initialTab = params.get("tab");
+  setActiveTab(
+    initialTab === "settings" || initialTab === "about" ? initialTab : "drafts"
+  );
   await refreshStatus();
   await refreshDrafts();
 }

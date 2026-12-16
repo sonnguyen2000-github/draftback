@@ -94,6 +94,16 @@ fn default_true() -> bool {
     true
 }
 
+/// UI color theme preference persisted in `settings.json`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ThemePreference {
+    #[default]
+    System,
+    Dark,
+    Light,
+}
+
 /// User-configurable storage, retention, and RAM/cache limits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StorageSettings {
@@ -104,6 +114,8 @@ pub struct StorageSettings {
     pub ignore_option_shortcuts: bool,
     #[serde(default)]
     pub show_advanced: bool,
+    #[serde(default)]
+    pub theme: ThemePreference,
 }
 
 impl Default for StorageSettings {
@@ -114,6 +126,7 @@ impl Default for StorageSettings {
             max_ram_cache_mb: 16,
             ignore_option_shortcuts: true,
             show_advanced: false,
+            theme: ThemePreference::System,
         }
     }
 }
@@ -127,6 +140,7 @@ impl StorageSettings {
             max_ram_cache_mb: self.max_ram_cache_mb.clamp(2, 256),
             ignore_option_shortcuts: self.ignore_option_shortcuts,
             show_advanced: self.show_advanced,
+            theme: self.theme,
         }
     }
 
@@ -643,7 +657,7 @@ mod tests {
 
     use super::{
         DraftStore, NewDraft, PruneStats, RetentionConfig, StorageError, StorageSettings,
-        generate_hex_key, load_settings, save_settings,
+        ThemePreference, generate_hex_key, load_settings, save_settings,
     };
     use crate::AppContext;
 
@@ -882,6 +896,7 @@ mod tests {
             max_ram_cache_mb: 1,
             ignore_option_shortcuts: false,
             show_advanced: true,
+            theme: ThemePreference::Dark,
         };
         save_settings(&path, &extreme).expect("save settings");
         let loaded = load_settings(&path);
@@ -893,15 +908,17 @@ mod tests {
                 max_ram_cache_mb: 2,
                 ignore_option_shortcuts: false,
                 show_advanced: true,
+                theme: ThemePreference::Dark,
             }
         );
 
-        // Backward compatibility: JSON missing `ignore_option_shortcuts` and `show_advanced`.
+        // Backward compatibility: JSON missing `ignore_option_shortcuts`, `show_advanced`, `theme`.
         fs::write(&path, r#"{"ttl_hours":24,"max_disk_mb":10,"max_ram_cache_mb":8}"#)
             .expect("write legacy json");
         let legacy = load_settings(&path);
         assert!(legacy.ignore_option_shortcuts);
         assert!(!legacy.show_advanced);
+        assert_eq!(legacy.theme, ThemePreference::System);
 
         let _ = fs::remove_file(&path);
     }

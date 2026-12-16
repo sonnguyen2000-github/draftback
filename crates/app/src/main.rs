@@ -60,6 +60,17 @@ struct StorageStatsDto {
     settings: StorageSettings,
 }
 
+#[derive(Debug, Clone, Serialize)]
+struct AboutInfoDto {
+    name: String,
+    version: String,
+    year: u16,
+    developer: String,
+    license: String,
+    repo_url: String,
+    os_info: String,
+}
+
 #[derive(Debug, Clone)]
 struct BoundedIconCache {
     entries: HashMap<String, Option<String>>,
@@ -528,19 +539,60 @@ fn hide_window(window: tauri::Window) {
     let _ = window.close();
 }
 
-fn open_main_window(app: &tauri::AppHandle, open_settings: bool) {
+const REPO_URL: &str = "https://github.com/sonnguyen2000-github/draftback";
+
+fn is_allowed_external_url(url: &str) -> bool {
+    url == REPO_URL
+        || url
+            .strip_prefix(REPO_URL)
+            .is_some_and(|rest| rest.starts_with('/'))
+}
+
+#[tauri::command]
+fn get_about_info() -> AboutInfoDto {
+    AboutInfoDto {
+        name: "draftback".to_string(),
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        year: 2026,
+        developer: "sonnh (@sonnguyen2000-github)".to_string(),
+        license: "MIT".to_string(),
+        repo_url: REPO_URL.to_string(),
+        os_info: format!("{} ({})", std::env::consts::OS, std::env::consts::ARCH),
+    }
+}
+
+#[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    if !is_allowed_external_url(&url) {
+        return Err("unsupported external URL".to_string());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        Command::new("open")
+            .arg(&url)
+            .spawn()
+            .map_err(|e| format!("failed to open URL: {e}"))?;
+        Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Err("opening external URLs is only implemented on macOS".to_string())
+    }
+}
+
+fn open_main_window(app: &tauri::AppHandle, tab: &str) {
     if let Some(win) = app.get_webview_window("main") {
         let _ = win.set_focus();
-        if open_settings {
-            let _ = app.emit("draftback://open-settings", ());
+        if tab != "drafts" {
+            let _ = app.emit("draftback://open-tab", tab);
         }
         return;
     }
 
-    let url = if open_settings {
-        "index.html?tab=settings"
+    let url = if tab == "drafts" {
+        "index.html".to_string()
     } else {
-        "index.html"
+        format!("index.html?tab={tab}")
     };
 
     if let Ok(win) = tauri::WebviewWindowBuilder::new(
@@ -565,7 +617,7 @@ fn toggle_main_window(app: &tauri::AppHandle) {
         let _ = win.close();
         return;
     }
-    open_main_window(app, false);
+    open_main_window(app, "drafts");
 }
 
 #[cfg(target_os = "macos")]
@@ -770,6 +822,7 @@ fn main() {
             let open_item =
                 MenuItemBuilder::with_id("open", "Open Quick Search (Cmd+Shift+D)").build(app)?;
             let settings_item = MenuItemBuilder::with_id("settings", "Settings...").build(app)?;
+            let about_item = MenuItemBuilder::with_id("about", "About draftback").build(app)?;
             let pause_item =
                 MenuItemBuilder::with_id("toggle_pause", tray_pause_label(false)).build(app)?;
             let quit_item = MenuItemBuilder::with_id("quit", "Quit draftback").build(app)?;
@@ -777,7 +830,7 @@ fn main() {
                 *guard = Some(pause_item.clone());
             }
             let menu = MenuBuilder::new(app)
-                .items(&[&open_item, &settings_item, &pause_item, &quit_item])
+                .items(&[&open_item, &settings_item, &about_item, &pause_item, &quit_item])
                 .build()?;
 
             let _tray = TrayIconBuilder::with_id(TRAY_ID)
@@ -787,7 +840,8 @@ fn main() {
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id().as_ref() {
                     "open" => toggle_main_window(app),
-                    "settings" => open_main_window(app, true),
+                    "settings" => open_main_window(app, "settings"),
+                    "about" => open_main_window(app, "about"),
                     "toggle_pause" => {
                         let state = app.state::<AppState>();
                         let next = !state.paused.load(Ordering::Acquire);
@@ -817,6 +871,8 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             get_status,
+            get_about_info,
+            open_external_url,
             request_accessibility_permission,
             search_drafts,
             get_app_icon,
@@ -843,10 +899,24 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::{
-        BoundedIconCache, build_tray_icon_rgba, encode_base64, parse_decode_mode, record_to_dto,
-        tray_pause_label, tray_tooltip,
+        BoundedIconCache, build_tray_icon_rgba, encode_base64, is_allowed_external_url,
+        parse_decode_mode, record_to_dto, tray_pause_label, tray_tooltip,
     };
     use draftback_core::{AppContext, DecodeMode, DraftRecord};
+
+    #[test]
+    fn validates_allowed_external_urls() {
+        assert!(is_allowed_external_url(
+            "https://github.com/sonnguyen2000-github/draftback"
+        ));
+        assert!(is_allowed_external_url(
+            "https://github.com/sonnguyen2000-github/draftback/issues/new?title=bug"
+        ));
+        assert!(!is_allowed_external_url(
+            "https://github.com/sonnguyen2000-github/draftback.evil.com"
+        ));
+        assert!(!is_allowed_external_url("file:///etc/passwd"));
+    }
 
     #[test]
     fn tray_labels_reflect_active_and_paused_states() {
