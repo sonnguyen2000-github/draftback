@@ -404,7 +404,7 @@ fn get_storage_stats(state: State<'_, AppState>) -> Result<StorageStatsDto, Stri
 }
 
 #[cfg(target_os = "macos")]
-const APP_ICON_PNG: &[u8] = include_bytes!("../icons/icon.png");
+const APP_ICON_PNG: &[u8] = include_bytes!("../icons/128x128@2x.png");
 
 #[cfg(target_os = "macos")]
 fn apply_dock_policy(app: &tauri::AppHandle, show_dock_icon: bool) {
@@ -881,6 +881,7 @@ fn persist_event(
             source: source.to_string(),
             raw_text: text.clone(),
             decoded_text,
+            input_source_id: None,
             timestamp_ms: *timestamp_ms,
         });
         if app_handle.get_webview_window("main").is_some() {
@@ -1146,6 +1147,7 @@ mod tests {
             source: "fallback".to_string(),
             raw_text: "xin chaof".to_string(),
             decoded_text: "xin chào".to_string(),
+            input_source_id: None,
             byte_len: 9,
             created_at_ms: 100,
             updated_at_ms: 200,

@@ -874,6 +874,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "draftback-ffi"
+version = "0.1.0"
+dependencies = [
+ "draftback-core",
+ "draftback-macos",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "draftback-macos"
 version = "0.1.0"
 dependencies = [

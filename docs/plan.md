@@ -6,7 +6,7 @@
 
 - **Hybrid Capture**:
   1. **Primary (`AXValue` snapshots)**: Poll on 150ms (app) / 100ms (CLI), debounce 600ms, flush immediately on app/window focus change. Enable `AXManualAccessibility = true` once per PID for Chromium/Electron apps. Use **baseline-on-focus** so read-only viewing emits nothing, and cap oversized documents at 64 KiB around the edited region.
-  2. **Fallback (`CGEventTap` + `vi` decoder)**: Listen-only `kCGHIDEventTap` (falling back to `kCGSessionEventTap`) captures physical keystrokes, filters out synthetic IME events (`source_pid != 0`) and `Command`/`Control` shortcuts, and decodes offline in `Raw` / `Telex` / `Vni` modes via `vi`.
+  2. **Fallback (`CGEventTap` + multi-language offline decoder)**: Listen-only `kCGHIDEventTap` (falling back to `kCGSessionEventTap`) captures physical keystrokes, filters out synthetic IME events (`source_pid != 0`) and `Command`/`Control`/`Fn` shortcuts, tracks live macOS keyboard `input_source_id` (`TISCopyCurrentKeyboardInputSource`, including `ABC`, `Telex`/`VNI`/`XKey`/`GoTiengViet`/`VNKey`, `Korean 2-Set`, `Japanese Romaji`), and decodes offline in `Auto` / `Raw` / `Telex` / `Vni` / `Korean2Set` / `JapaneseRomaji` modes.
 - **Privacy & Security**:
   - Skip `AXSecureTextField` (role/subrole) and denylisted bundle IDs (`1Password`, `Bitwarden`, `Keychain Access`) before reading `AXValue` or buffering fallback keys.
   - Planned storage: SQLite + FTS5 + SQLCipher with encryption key in OS Keychain (`keyring`) and automatic TTL/disk-cap pruning.
@@ -22,7 +22,7 @@
 | [docs/testing.md](file:///Volumes/T7/draftback/docs/testing.md) | A–Z agent testing runbook and manual-only macOS checklist |
 | [crates/core/src/lib.rs](file:///Volumes/T7/draftback/crates/core/src/lib.rs) | `AppContext`, `CaptureEvent`, `PrivacyConfig`, `PlatformCapture`, `DraftDebouncer` |
 | [crates/core/src/storage.rs](file:///Volumes/T7/draftback/crates/core/src/storage.rs) | `DraftStore` (SQLite + FTS5 + SQLCipher), `keyring` key management, session upsert, `prune` |
-| [crates/core/src/vietnamese.rs](file:///Volumes/T7/draftback/crates/core/src/vietnamese.rs) | `DecodeMode` (`Raw`/`Telex`/`Vni`), `decode_vietnamese`, `KeyInput`, `KeystrokeBuffer` |
+| [crates/core/src/vietnamese.rs](file:///Volumes/T7/draftback/crates/core/src/vietnamese.rs) | `DecodeMode` (`Auto`/`Raw`/`Telex`/`Vni`/`Korean2Set`/`JapaneseRomaji`), `decode_fallback`, `decode_korean_2set`, `decode_japanese_romaji`, `KeyInput`, `KeystrokeBuffer` |
 | [crates/platform-macos/src/lib.rs](file:///Volumes/T7/draftback/crates/platform-macos/src/lib.rs) | `MacOsCapture`, `FocusDiagnostics`, `inspect_focus`, `AXManualAccessibility` |
 | [crates/platform-macos/src/ax_ffi.rs](file:///Volumes/T7/draftback/crates/platform-macos/src/ax_ffi.rs) | Safe RAII CoreFoundation/ApplicationServices FFI + `frontmost_pid_from_window_list` |
 | [crates/platform-macos/src/workspace.rs](file:///Volumes/T7/draftback/crates/platform-macos/src/workspace.rs) | `NSRunningApplication` / `NSWorkspace` app metadata lookup |
@@ -31,6 +31,8 @@
 | [crates/app/Cargo.toml](file:///Volumes/T7/draftback/crates/app/Cargo.toml) | Tauri v2 desktop app manifest (`tauri` 2.13.1 + `global-shortcut` 2.4.1) |
 | [crates/app/src/main.rs](file:///Volumes/T7/draftback/crates/app/src/main.rs) | Menu bar tray, `Cmd+Shift+D` hotkey, background capture daemon, IPC commands |
 | [crates/app/ui/index.html](file:///Volumes/T7/draftback/crates/app/ui/index.html) | Spotlight-style quick-search UI + Telex/VNI/Raw toggle + keyboard navigation |
+| [crates/ffi/src/lib.rs](file:///Volumes/T7/draftback/crates/ffi/src/lib.rs) | C-ABI static library (`draftback-ffi`) exposing core + macOS capture engine to native UIs |
+| [apps/macos-swift/Package.swift](file:///Volumes/T7/draftback/apps/macos-swift/Package.swift) | Native macOS SwiftUI + AppKit shell (`DraftbackSwift`) linking `libdraftback_ffi.a` (0 WebKit) |
 
 ## Roadmap & Status
 
@@ -49,7 +51,9 @@
   - Custom 100% vector Apple HIG 2D **A3 Keycap `[ a█ ]`** App Icon (`icon.png`, `icon.icns`, multi-res PNGs, `ui/app-icon.png`) applied to Dock via `NSApplication::setApplicationIconImage` (with `RunEvent::Reopen` support on Dock click), paired with matching `44×44` (`22pt @2x`) monochrome template Menu Bar icons (`tray-active.png` / `tray-paused.png` with bottom-right `||` pause badge via `icon_templated`) and Iconixto v3 UI icons.
   - Configurable `StorageSettings` (`ttl_hours`, `max_disk_mb`, `max_ram_cache_mb`, `ignore_option_shortcuts`, `show_advanced`, `show_dock_icon` toggling `ActivationPolicy::Regular`/`Accessory`, `theme` persisted in `settings.json`), calm Light/Dark themes, single topbar `Quit` button (`quit_app`), `BoundedIconCache`, SQLite `PRAGMA cache_size`, and instant-apply auto-save Settings (`Prune Now`, `Clear All`).
 
-## Ideas & Backlog
+- [x] **Native macOS SwiftUI Shell (`apps/macos-swift` + `crates/ffi`)**:
+  - `draftback-ffi` (`staticlib` C ABI) + `DraftbackSwift` (Swift 6 + SwiftUI + AppKit) sharing `draftback-core` and `draftback-macos` with **0 WebKit processes** (`~44 MB` closed-window footprint, `128x128@2x.png` icon).
+  - macOS Tahoe (`.macOS(.v26)`) native Liquid Glass `.toolbar` (`[Drafts | Settings | About]`, prominent `Pause`/`Quit` pills), `[Auto | Raw]` Drafts toggle, right-side menu bar `NSStatusItem`, `Cmd+W`/`Cmd+Q`/Minimize support, live macOS input-source auto-detect (`XKey`/`Telex`/`VNI`/`Korean`/`Japanese`/`Raw`), and **Open at login** (`SMAppService.mainApp` + LaunchAgent plist fallback).
 
 - **Per-app capture policy for code editors/IDEs**: allow configuring IDEs (VS Code, Cursor, Sublime, JetBrains) as `ignore` or `delta-only` (since they have hot-exit/Git), while keeping full snapshots for Browser/Chat/Notes.
 - **Dev code-signing helper**: script to sign local debug binaries with a stable self-signed cert so macOS TCC permissions persist across rebuilds.

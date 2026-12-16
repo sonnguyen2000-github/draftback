@@ -1,4 +1,6 @@
 /target
+.build/
+.swiftpm/
 **/*.rs.bk
 .DS_Store
 *.db

@@ -389,6 +389,7 @@ fn handle_ax_flush(event: &CaptureEvent, store: Option<&mut DraftStore>) {
             source: "ax".to_string(),
             raw_text: text.clone(),
             decoded_text: text.clone(),
+            input_source_id: None,
             timestamp_ms: *timestamp_ms,
         })
     {
@@ -423,6 +424,7 @@ fn handle_fallback_flush(
                     source: "fallback".to_string(),
                     raw_text: text.clone(),
                     decoded_text: decoded,
+                    input_source_id: None,
                     timestamp_ms: *timestamp_ms,
                 })
             {

@@ -5,18 +5,69 @@ use crate::{AppContext, CaptureEvent};
 /// Display/decoding mode for captured raw hardware keystrokes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DecodeMode {
+    Auto,
     Raw,
     Telex,
     Vni,
+    Korean2Set,
+    JapaneseRomaji,
 }
 
 impl DecodeMode {
     pub fn as_str(self) -> &'static str {
         match self {
+            Self::Auto => "auto",
             Self::Raw => "raw",
             Self::Telex => "telex",
             Self::Vni => "vni",
+            Self::Korean2Set => "korean",
+            Self::JapaneseRomaji => "japanese",
         }
+    }
+
+    pub fn parse(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "raw" | "none" => Self::Raw,
+            "telex" => Self::Telex,
+            "vni" => Self::Vni,
+            "korean" | "kr" | "hangul" | "2set" => Self::Korean2Set,
+            "japanese" | "jp" | "romaji" | "kana" => Self::JapaneseRomaji,
+            _ => Self::Auto,
+        }
+    }
+}
+
+/// Maps a macOS Carbon `kTISPropertyInputSourceID` string to the corresponding fallback decoder.
+pub fn resolve_decode_mode_for_input_source(input_source_id: Option<&str>) -> DecodeMode {
+    let Some(id) = input_source_id else {
+        return DecodeMode::Raw;
+    };
+    let lower = id.trim().to_ascii_lowercase();
+    if lower.is_empty() {
+        return DecodeMode::Raw;
+    }
+    if lower.contains("vni") {
+        DecodeMode::Vni
+    } else if lower.contains("telex")
+        || lower.contains("vietnamese")
+        || lower.contains("unikey")
+        || lower.contains("openkey")
+        || lower.contains("evkey")
+        || lower.contains("xkey")
+        || lower.contains("gotiengviet")
+        || lower.contains("vnkey")
+    {
+        DecodeMode::Telex
+    } else if lower.contains("korean") || lower.contains("2set") || lower.contains("hangul") {
+        DecodeMode::Korean2Set
+    } else if lower.contains("japanese")
+        || lower.contains("kotoeri")
+        || lower.contains("hiragana")
+        || lower.contains("romaji")
+    {
+        DecodeMode::JapaneseRomaji
+    } else {
+        DecodeMode::Raw
     }
 }
 
@@ -29,16 +80,37 @@ pub enum KeyInput {
     Tab,
 }
 
+/// Decodes raw ASCII keystrokes using `mode` (resolving `DecodeMode::Auto` via `input_source_id`).
+pub fn decode_fallback(raw: &str, mode: DecodeMode, input_source_id: Option<&str>) -> String {
+    let resolved = match mode {
+        DecodeMode::Auto => resolve_decode_mode_for_input_source(input_source_id),
+        other => other,
+    };
+    match resolved {
+        DecodeMode::Raw | DecodeMode::Auto => raw.to_string(),
+        DecodeMode::Telex | DecodeMode::Vni => decode_vietnamese(raw, resolved),
+        DecodeMode::Korean2Set => decode_korean_2set(raw),
+        DecodeMode::JapaneseRomaji => decode_japanese_romaji(raw),
+    }
+}
+
 /// Decodes raw ASCII keystrokes into Vietnamese text using the requested mode.
 pub fn decode_vietnamese(raw: &str, mode: DecodeMode) -> String {
-    if mode == DecodeMode::Raw || raw.is_empty() {
-        return raw.to_string();
+    if raw.is_empty() {
+        return String::new();
+    }
+    match mode {
+        DecodeMode::Raw => return raw.to_string(),
+        DecodeMode::Auto | DecodeMode::Korean2Set | DecodeMode::JapaneseRomaji => {
+            return decode_fallback(raw, mode, None);
+        }
+        DecodeMode::Telex | DecodeMode::Vni => {}
     }
 
     let definition = match mode {
         DecodeMode::Telex => &vi::TELEX,
         DecodeMode::Vni => &vi::VNI,
-        DecodeMode::Raw => unreachable!(),
+        _ => unreachable!(),
     };
 
     let mut out = String::with_capacity(raw.len());
@@ -58,6 +130,310 @@ pub fn decode_vietnamese(raw: &str, mode: DecodeMode) -> String {
 
     if !word.is_empty() {
         vi::transform_buffer(definition, word.chars(), &mut out);
+    }
+
+    out
+}
+
+/// Decodes QWERTY ASCII keystrokes using standard Korean 2-Set (2-beolsik) Hangul composition.
+pub fn decode_korean_2set(raw: &str) -> String {
+    const COMPAT_INITIAL: [char; 19] = [
+        'ㄱ', 'ㄲ', 'ㄴ', 'ㄷ', 'ㄸ', 'ㄹ', 'ㅁ', 'ㅂ', 'ㅃ', 'ㅅ', 'ㅆ', 'ㅇ', 'ㅈ', 'ㅉ', 'ㅊ',
+        'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ',
+    ];
+    const COMPAT_MEDIAL: [char; 21] = [
+        'ㅏ', 'ㅐ', 'ㅑ', 'ㅒ', 'ㅓ', 'ㅔ', 'ㅕ', 'ㅖ', 'ㅗ', 'ㅘ', 'ㅙ', 'ㅚ', 'ㅛ', 'ㅜ', 'ㅝ',
+        'ㅞ', 'ㅟ', 'ㅠ', 'ㅡ', 'ㅢ', 'ㅣ',
+    ];
+    const COMPAT_FINAL: [char; 28] = [
+        '\0', 'ㄱ', 'ㄲ', 'ㄳ', 'ㄴ', 'ㄵ', 'ㄶ', 'ㄷ', 'ㄹ', 'ㄺ', 'ㄻ', 'ㄼ', 'ㄽ', 'ㄾ', 'ㄿ',
+        'ㅀ', 'ㅁ', 'ㅂ', 'ㅄ', 'ㅅ', 'ㅆ', 'ㅇ', 'ㅈ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ',
+    ];
+
+    fn initial_idx(ch: char) -> Option<u32> {
+        Some(match ch {
+            'r' => 0,
+            'R' => 1,
+            's' => 2,
+            'e' => 3,
+            'E' => 4,
+            'f' => 5,
+            'a' => 6,
+            'q' => 7,
+            'Q' => 8,
+            't' => 9,
+            'T' => 10,
+            'd' => 11,
+            'w' => 12,
+            'W' => 13,
+            'c' => 14,
+            'z' => 15,
+            'x' => 16,
+            'v' => 17,
+            'g' => 18,
+            _ => return None,
+        })
+    }
+
+    fn medial_idx(ch: char) -> Option<u32> {
+        Some(match ch {
+            'k' => 0,
+            'o' => 1,
+            'i' => 2,
+            'O' => 3,
+            'j' => 4,
+            'p' => 5,
+            'u' => 6,
+            'P' => 7,
+            'h' => 8,
+            'y' => 12,
+            'n' => 13,
+            'b' => 17,
+            'm' => 18,
+            'l' => 20,
+            _ => return None,
+        })
+    }
+
+    fn combine_medial(v1: u32, v2: u32) -> Option<u32> {
+        Some(match (v1, v2) {
+            (8, 0) => 9,   // ㅗ + ㅏ -> ㅘ
+            (8, 1) => 10,  // ㅗ + ㅐ -> ㅙ
+            (8, 20) => 11, // ㅗ + ㅣ -> ㅚ
+            (13, 4) => 14, // ㅜ + ㅓ -> ㅝ
+            (13, 5) => 15, // ㅜ + ㅔ -> ㅞ
+            (13, 20) => 16,// ㅜ + ㅣ -> ㅟ
+            (18, 20) => 19,// ㅡ + ㅣ -> ㅢ
+            _ => return None,
+        })
+    }
+
+    fn final_idx(ch: char) -> Option<u32> {
+        Some(match ch {
+            'r' => 1,
+            'R' => 2,
+            's' => 4,
+            'e' => 7,
+            'f' => 8,
+            'a' => 16,
+            'q' => 17,
+            't' => 19,
+            'T' => 20,
+            'd' => 21,
+            'w' => 22,
+            'c' => 23,
+            'z' => 24,
+            'x' => 25,
+            'v' => 26,
+            'g' => 27,
+            _ => return None,
+        })
+    }
+
+    fn combine_final(t1: u32, ch2: char) -> Option<u32> {
+        Some(match (t1, ch2) {
+            (1, 't') => 3,   // ㄳ
+            (4, 'w') => 5,   // ㄵ
+            (4, 'g') => 6,   // ㄶ
+            (8, 'r') => 9,   // ㄺ
+            (8, 'a') => 10,  // ㄻ
+            (8, 'q') => 11,  // ㄼ
+            (8, 't') => 12,  // ㄽ
+            (8, 'x') => 13,  // ㄾ
+            (8, 'v') => 14,  // ㄿ
+            (8, 'g') => 15,  // ㅀ
+            (17, 't') => 18, // ㅄ
+            _ => return None,
+        })
+    }
+
+    fn split_final_to_initial(t: u32) -> (u32, u32) {
+        match t {
+            3 => (1, 9),
+            5 => (4, 12),
+            6 => (4, 18),
+            9 => (8, 0),
+            10 => (8, 6),
+            11 => (8, 7),
+            12 => (8, 9),
+            13 => (8, 16),
+            14 => (8, 17),
+            15 => (8, 18),
+            18 => (17, 9),
+            other => {
+                let ch = COMPAT_FINAL[other as usize];
+                let l = COMPAT_INITIAL.iter().position(|&c| c == ch).unwrap_or(0) as u32;
+                (0, l)
+            }
+        }
+    }
+
+    fn flush(out: &mut String, l: &mut Option<u32>, v: &mut Option<u32>, t: &mut u32) {
+        match (*l, *v) {
+            (Some(li), Some(vi)) => {
+                let code = 0xAC00 + (li * 21 + vi) * 28 + *t;
+                if let Some(c) = char::from_u32(code) {
+                    out.push(c);
+                }
+            }
+            (Some(li), None) => out.push(COMPAT_INITIAL[li as usize]),
+            (None, Some(vi)) => out.push(COMPAT_MEDIAL[vi as usize]),
+            (None, None) => {}
+        }
+        *l = None;
+        *v = None;
+        *t = 0;
+    }
+
+    let mut out = String::with_capacity(raw.len());
+    let mut l: Option<u32> = None;
+    let mut v: Option<u32> = None;
+    let mut t: u32 = 0;
+
+    for ch in raw.chars() {
+        if let Some(vi) = medial_idx(ch) {
+            if let Some(cur_v) = v {
+                if t == 0 {
+                    if let Some(combined) = combine_medial(cur_v, vi) {
+                        v = Some(combined);
+                    } else {
+                        flush(&mut out, &mut l, &mut v, &mut t);
+                        v = Some(vi);
+                    }
+                } else {
+                    let (prev_t, next_l) = split_final_to_initial(t);
+                    t = prev_t;
+                    flush(&mut out, &mut l, &mut v, &mut t);
+                    l = Some(next_l);
+                    v = Some(vi);
+                }
+            } else {
+                v = Some(vi);
+            }
+        } else if let Some(li) = initial_idx(ch) {
+            if l.is_some() && v.is_some() {
+                if t == 0 {
+                    if let Some(fi) = final_idx(ch) {
+                        t = fi;
+                    } else {
+                        flush(&mut out, &mut l, &mut v, &mut t);
+                        l = Some(li);
+                    }
+                } else if let Some(combined) = combine_final(t, ch) {
+                    t = combined;
+                } else {
+                    flush(&mut out, &mut l, &mut v, &mut t);
+                    l = Some(li);
+                }
+            } else {
+                flush(&mut out, &mut l, &mut v, &mut t);
+                l = Some(li);
+            }
+        } else {
+            flush(&mut out, &mut l, &mut v, &mut t);
+            out.push(ch);
+        }
+    }
+
+    flush(&mut out, &mut l, &mut v, &mut t);
+    out
+}
+
+/// Decodes ASCII Romaji keystrokes into Japanese Hiragana.
+pub fn decode_japanese_romaji(raw: &str) -> String {
+    const TABLE: &[(&str, &str)] = &[
+        ("kya", "きゃ"), ("kyu", "きゅ"), ("kyo", "きょ"),
+        ("sha", "しゃ"), ("shi", "し"),   ("shu", "しゅ"), ("sho", "しょ"),
+        ("sya", "しゃ"), ("syu", "しゅ"), ("syo", "しょ"),
+        ("cha", "ちゃ"), ("chi", "ち"),   ("chu", "ちゅ"), ("cho", "ちょ"),
+        ("tya", "ちゃ"), ("tyu", "ちゅ"), ("tyo", "ちょ"),
+        ("tsu", "つ"),
+        ("nya", "にゃ"), ("nyu", "にゅ"), ("nyo", "にょ"),
+        ("hya", "ひゃ"), ("hyu", "ひゅ"), ("hyo", "ひょ"),
+        ("mya", "みゃ"), ("myu", "みゅ"), ("myo", "みょ"),
+        ("rya", "りゃ"), ("ryu", "りゅ"), ("ryo", "りょ"),
+        ("gya", "ぎゃ"), ("gyu", "ぎゅ"), ("gyo", "ぎょ"),
+        ("zya", "じゃ"), ("zyu", "じゅ"), ("zyo", "じょ"),
+        ("jya", "じゃ"), ("jyu", "じゅ"), ("jyo", "じょ"),
+        ("bya", "びゃ"), ("byu", "びゅ"), ("byo", "びょ"),
+        ("pya", "ぴゃ"), ("pyu", "ぴゅ"), ("pyo", "ぴょ"),
+        ("ka", "か"), ("ki", "き"), ("ku", "く"), ("ke", "け"), ("ko", "こ"),
+        ("sa", "さ"), ("si", "し"), ("su", "す"), ("se", "せ"), ("so", "そ"),
+        ("ta", "た"), ("ti", "ち"), ("tu", "つ"), ("te", "て"), ("to", "と"),
+        ("na", "な"), ("ni", "に"), ("nu", "ぬ"), ("ne", "ね"), ("no", "の"),
+        ("ha", "は"), ("hi", "ひ"), ("hu", "ふ"), ("he", "へ"), ("ho", "ほ"),
+        ("fa", "ふぁ"), ("fi", "ふぃ"), ("fu", "ふ"), ("fe", "ふぇ"), ("fo", "ふぉ"),
+        ("ma", "ま"), ("mi", "み"), ("mu", "む"), ("me", "め"), ("mo", "も"),
+        ("ya", "や"), ("yu", "ゆ"), ("yo", "よ"),
+        ("ra", "ら"), ("ri", "り"), ("ru", "る"), ("re", "れ"), ("ro", "ろ"),
+        ("wa", "わ"), ("wi", "ゐ"), ("we", "ゑ"), ("wo", "を"),
+        ("ga", "が"), ("gi", "ぎ"), ("gu", "ぐ"), ("ge", "げ"), ("go", "ご"),
+        ("za", "ざ"), ("zi", "じ"), ("ji", "じ"), ("zu", "ず"), ("ze", "ぜ"), ("zo", "ぞ"),
+        ("ja", "じゃ"), ("ju", "じゅ"), ("jo", "じょ"),
+        ("da", "だ"), ("di", "ぢ"), ("du", "づ"), ("de", "で"), ("do", "ど"),
+        ("ba", "ば"), ("bi", "び"), ("bu", "ぶ"), ("be", "べ"), ("bo", "ぼ"),
+        ("pa", "ぱ"), ("pi", "ぴ"), ("pu", "ぷ"), ("pe", "ぺ"), ("po", "ぽ"),
+        ("nn", "ん"), ("n'", "ん"),
+        ("a", "あ"), ("i", "い"), ("u", "う"), ("e", "え"), ("o", "お"),
+        ("-", "ー"),
+    ];
+
+    let bytes = raw.as_bytes();
+    let mut out = String::with_capacity(raw.len());
+    let mut i = 0;
+
+    while i < bytes.len() {
+        let b = bytes[i];
+        if !b.is_ascii() {
+            let ch = raw[i..].chars().next().unwrap();
+            out.push(ch);
+            i += ch.len_utf8();
+            continue;
+        }
+
+        let rest_lower: String = raw[i..]
+            .chars()
+            .take(4)
+            .map(|c| c.to_ascii_lowercase())
+            .collect();
+
+        // Geminate consonant (kk, tt, ss, pp, cc, ...) -> っ
+        let rest_bytes = rest_lower.as_bytes();
+        if rest_bytes.len() >= 2
+            && rest_bytes[0] == rest_bytes[1]
+            && rest_bytes[0].is_ascii_alphabetic()
+            && !matches!(rest_bytes[0], b'a' | b'i' | b'u' | b'e' | b'o' | b'n')
+        {
+            out.push('っ');
+            i += 1;
+            continue;
+        }
+
+        let mut matched = false;
+        for &(romaji, kana) in TABLE {
+            if rest_lower.starts_with(romaji) {
+                out.push_str(kana);
+                i += romaji.len();
+                matched = true;
+                break;
+            }
+        }
+        if matched {
+            continue;
+        }
+
+        // Standalone 'n' before a non-vowel/non-'y' or end of token -> ん
+        if rest_bytes.first() == Some(&b'n') {
+            let next = rest_bytes.get(1).copied();
+            if !matches!(next, Some(b'a' | b'i' | b'u' | b'e' | b'o' | b'y')) {
+                out.push('ん');
+                i += 1;
+                continue;
+            }
+        }
+
+        out.push(b as char);
+        i += 1;
     }
 
     out
@@ -208,7 +584,9 @@ fn trim_leading_to_max_bytes(text: &mut String, max_bytes: usize) {
 #[cfg(test)]
 mod tests {
     use super::{
-        DecodeMode, KeyInput, KeystrokeBuffer, decode_vietnamese, rescue_fast_submit_keys,
+        DecodeMode, KeyInput, KeystrokeBuffer, decode_fallback, decode_japanese_romaji,
+        decode_korean_2set, decode_vietnamese, rescue_fast_submit_keys,
+        resolve_decode_mode_for_input_source,
     };
     use crate::{AppContext, CaptureEvent};
 
@@ -364,6 +742,76 @@ mod tests {
         assert!(
             rescue_fast_submit_keys(slack, &[KeyInput::Char('a'), KeyInput::Char('b')], 2000)
                 .is_none()
+        );
+    }
+
+    #[test]
+    fn resolves_input_source_ids_to_expected_decode_modes() {
+        assert_eq!(
+            resolve_decode_mode_for_input_source(Some("com.apple.keylayout.ABC")),
+            DecodeMode::Raw
+        );
+        assert_eq!(
+            resolve_decode_mode_for_input_source(Some("com.apple.inputmethod.VietnameseIM.Telex")),
+            DecodeMode::Telex
+        );
+        assert_eq!(
+            resolve_decode_mode_for_input_source(Some("com.codetay.inputmethod.XKey")),
+            DecodeMode::Telex
+        );
+        assert_eq!(
+            resolve_decode_mode_for_input_source(Some("com.trankynam.inputmethod.GoTiengViet")),
+            DecodeMode::Telex
+        );
+        assert_eq!(
+            resolve_decode_mode_for_input_source(Some("com.apple.inputmethod.VietnameseIM.VNI")),
+            DecodeMode::Vni
+        );
+        assert_eq!(
+            resolve_decode_mode_for_input_source(Some("com.apple.inputmethod.Korean.2SetKorean")),
+            DecodeMode::Korean2Set
+        );
+        assert_eq!(
+            resolve_decode_mode_for_input_source(Some("com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese")),
+            DecodeMode::JapaneseRomaji
+        );
+        assert_eq!(resolve_decode_mode_for_input_source(None), DecodeMode::Raw);
+    }
+
+    #[test]
+    fn decodes_korean_2set_hangul_syllables() {
+        assert_eq!(decode_korean_2set("dkssudgktpdy"), "안녕하세요");
+        assert_eq!(decode_korean_2set("gksrmf!"), "한글!");
+    }
+
+    #[test]
+    fn decodes_japanese_romaji_to_hiragana() {
+        assert_eq!(decode_japanese_romaji("konnnichiha"), "こんにちは");
+        assert_eq!(decode_japanese_romaji("arigatou"), "ありがとう");
+        assert_eq!(decode_japanese_romaji("kitte"), "きって");
+    }
+
+    #[test]
+    fn auto_decode_fallback_respects_input_source_id() {
+        assert_eq!(
+            decode_fallback("food", DecodeMode::Auto, Some("com.apple.keylayout.ABC")),
+            "food"
+        );
+        assert_eq!(
+            decode_fallback(
+                "xin chaof",
+                DecodeMode::Auto,
+                Some("com.apple.inputmethod.VietnameseIM.Telex")
+            ),
+            "xin chào"
+        );
+        assert_eq!(
+            decode_fallback(
+                "gksrmf",
+                DecodeMode::Auto,
+                Some("com.apple.inputmethod.Korean.2SetKorean")
+            ),
+            "한글"
         );
     }
 }

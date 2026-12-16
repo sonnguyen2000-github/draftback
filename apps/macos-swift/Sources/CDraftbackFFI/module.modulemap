@@ -1,0 +1,4 @@
+module CDraftbackFFI {
+    header "../../../../crates/ffi/include/draftback_ffi.h"
+    export *
+}

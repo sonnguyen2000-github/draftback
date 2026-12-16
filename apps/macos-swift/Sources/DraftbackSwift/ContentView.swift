@@ -1,0 +1,592 @@
+import AppKit
+import SwiftUI
+
+struct ContentView: View {
+    @Bindable var model: DraftbackModel
+    let onClose: () -> Void
+
+    @State private var clearArmed = false
+    @State private var numberSaveTask: Task<Void, Never>?
+    @FocusState private var searchFocused: Bool
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if !model.status.accessibility {
+                permissionBanner
+                Divider()
+            }
+
+            Group {
+                switch model.activeTab {
+                case .drafts:
+                    draftsView
+                case .settings:
+                    settingsView
+                case .about:
+                    aboutView
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            Divider()
+            statusbar
+        }
+        .frame(minWidth: 680, minHeight: 460)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                Picker("", selection: $model.activeTab) {
+                    ForEach(AppTab.allCases) { tab in
+                        Text(tab.label).tag(tab)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+            }
+
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button {
+                    model.togglePause()
+                } label: {
+                    Label(
+                        model.status.paused ? "Resume" : "Pause",
+                        systemImage: model.status.paused ? "play.fill" : "pause.fill"
+                    )
+                    .labelStyle(.titleAndIcon)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(model.status.paused ? .orange : .blue)
+
+                Button(role: .destructive) {
+                    NSApp.terminate(nil)
+                } label: {
+                    Label("Quit", systemImage: "power")
+                        .labelStyle(.titleAndIcon)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.red)
+            }
+        }
+        .overlay(alignment: .bottomTrailing) {
+            if let toast = model.toastMessage {
+                Text(toast)
+                    .font(.system(size: 12, weight: .medium))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8)
+                            .strokeBorder(.separator, lineWidth: 0.5)
+                    )
+                    .padding(.trailing, 16)
+                    .padding(.bottom, 36)
+                    .transition(.opacity)
+            }
+        }
+        .onKeyPress(.escape) {
+            onClose()
+            return .handled
+        }
+        .onAppear {
+            if model.activeTab == .drafts {
+                searchFocused = true
+            }
+        }
+    }
+
+    private var permissionBanner: some View {
+        HStack {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange)
+            Text("Accessibility permission is required to capture drafts.")
+                .font(.system(size: 12))
+            Spacer()
+            Button("Grant Permission") {
+                model.requestAccessibility()
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(Color.orange.opacity(0.12))
+    }
+
+    private var draftsView: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundStyle(.secondary)
+                        .font(.system(size: 12))
+                    TextField("Search saved drafts...", text: $model.searchQuery)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 13))
+                        .focused($searchFocused)
+                        .onChange(of: model.searchQuery) { _, _ in
+                            model.refreshDrafts()
+                        }
+                        .onKeyPress(.downArrow) {
+                            model.moveSelection(delta: 1)
+                            return .handled
+                        }
+                        .onKeyPress(.upArrow) {
+                            model.moveSelection(delta: -1)
+                            return .handled
+                        }
+                        .onSubmit {
+                            if model.copySelectedAndNotify() {
+                                onClose()
+                            }
+                        }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
+
+                if model.settings.show_advanced {
+                    Picker("", selection: $model.decodeMode) {
+                        ForEach(DecodeMode.allCases) { mode in
+                            Text(mode.label).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                    .onChange(of: model.decodeMode) { _, _ in
+                        model.refreshDrafts()
+                    }
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+
+            Divider()
+
+            HSplitView {
+                ScrollViewReader { proxy in
+                    List(selection: $model.selectedDraftID) {
+                        if model.drafts.isEmpty {
+                            Text("No drafts captured yet")
+                                .foregroundStyle(.secondary)
+                                .font(.system(size: 12))
+                                .frame(maxWidth: .infinity, alignment: .center)
+                                .padding(.vertical, 24)
+                        } else {
+                            ForEach(groupedDrafts, id: \.title) { group in
+                                Section(group.title) {
+                                    ForEach(group.items) { item in
+                                        draftRow(item)
+                                            .tag(item.id)
+                                            .id(item.id)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .listStyle(.inset)
+                    .onChange(of: model.selectedDraftID) { _, newID in
+                        if let newID {
+                            proxy.scrollTo(newID, anchor: .center)
+                        }
+                    }
+                }
+                .frame(minWidth: 235, idealWidth: 265, maxWidth: 320)
+
+                previewPane
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+    }
+
+    private func draftRow(_ item: DraftItem) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 6) {
+                if let icon = model.appIcon(bundleId: item.bundle_id) {
+                    Image(nsImage: icon)
+                        .resizable()
+                        .frame(width: 15, height: 15)
+                        .cornerRadius(3)
+                } else {
+                    Text(String(item.app_name.prefix(1)).uppercased())
+                        .font(.system(size: 10, weight: .bold))
+                        .frame(width: 15, height: 15)
+                        .background(.quaternary, in: RoundedRectangle(cornerRadius: 3))
+                }
+
+                Text(item.app_name)
+                    .font(.system(size: 12, weight: .semibold))
+                    .lineLimit(1)
+
+                Spacer(minLength: 4)
+
+                Text(
+                    model.settings.show_advanced
+                        ? "\(item.source) · \(formatTime(item.updated_at_ms))"
+                        : formatTime(item.updated_at_ms)
+                )
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+            }
+
+            Text(
+                item.text
+                    .replacingOccurrences(of: "\n", with: " ")
+                    .trimmingCharacters(in: .whitespaces)
+            )
+            .font(.system(size: 12))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+        }
+        .padding(.vertical, 2)
+    }
+
+    private var previewPane: some View {
+        let selected = model.drafts.first(where: { $0.id == model.selectedDraftID })
+
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 7) {
+                if let selected {
+                    if let icon = model.appIcon(bundleId: selected.bundle_id) {
+                        Image(nsImage: icon)
+                            .resizable()
+                            .frame(width: 16, height: 16)
+                            .cornerRadius(3)
+                    }
+                    Text(previewMetaText(selected))
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .help(previewMetaText(selected))
+                } else {
+                    Text("Select a draft")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+
+            Divider()
+
+            ScrollView {
+                Text(selected?.text ?? "")
+                    .font(
+                        model.settings.show_advanced && model.decodeMode == .raw
+                            ? .system(size: 12.5, design: .monospaced)
+                            : .system(size: 13.5)
+                    )
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(16)
+            }
+
+            Divider()
+
+            HStack {
+                Text("↑↓ navigate · ↵ copy & close · ⎋ close")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button {
+                    if model.copySelectedAndNotify() {
+                        onClose()
+                    }
+                } label: {
+                    Label("Copy", systemImage: "doc.on.doc")
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(selected == nil)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+        }
+    }
+
+    private var settingsView: some View {
+        VStack(spacing: 0) {
+            Form {
+                Section("Appearance") {
+                    Picker("Theme", selection: $model.settings.theme) {
+                        ForEach(ThemePreference.allCases) { theme in
+                            Text(theme.label).tag(theme)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .onChange(of: model.settings.theme) { _, _ in
+                        model.saveSettings(hint: "Theme saved")
+                    }
+
+                    Toggle(
+                        "Show advanced details",
+                        isOn: $model.settings.show_advanced
+                    )
+                    .onChange(of: model.settings.show_advanced) { _, _ in
+                        model.saveSettings()
+                    }
+
+                    Toggle(
+                        "Show Dock icon",
+                        isOn: $model.settings.show_dock_icon
+                    )
+                    .onChange(of: model.settings.show_dock_icon) { _, _ in
+                        model.saveSettings()
+                    }
+
+                    Toggle(
+                        "Open at login",
+                        isOn: $model.settings.open_at_login
+                    )
+                    .onChange(of: model.settings.open_at_login) { _, enabled in
+                        model.saveSettings(
+                            hint: enabled ? "Open at login enabled" : "Open at login disabled"
+                        )
+                    }
+                }
+
+                Section("Capture & Privacy") {
+                    Picker("Fallback language", selection: $model.settings.fallback_decoder) {
+                        ForEach(FallbackDecoderPreference.allCases) { pref in
+                            Text(pref.label).tag(pref)
+                        }
+                    }
+                    .onChange(of: model.settings.fallback_decoder) { _, _ in
+                        model.saveSettings(hint: "Fallback language saved")
+                        model.refreshDrafts()
+                    }
+
+                    Toggle(
+                        "Ignore Option (⌥) shortcuts in fallback",
+                        isOn: $model.settings.ignore_option_shortcuts
+                    )
+                    .onChange(of: model.settings.ignore_option_shortcuts) { _, _ in
+                        model.saveSettings()
+                    }
+                }
+
+                Section("Storage & Data Cache Limits") {
+                    TextField("Retention TTL (hours)", value: $model.settings.ttl_hours, format: .number)
+                        .onChange(of: model.settings.ttl_hours) { _, _ in
+                            scheduleNumberSave()
+                        }
+
+                    TextField("Disk Limit (MB)", value: $model.settings.max_disk_mb, format: .number)
+                        .onChange(of: model.settings.max_disk_mb) { _, _ in
+                            scheduleNumberSave()
+                        }
+
+                    TextField("Data Cache Limit (MB)", value: $model.settings.max_ram_cache_mb, format: .number)
+                        .onChange(of: model.settings.max_ram_cache_mb) { _, _ in
+                            scheduleNumberSave()
+                        }
+
+                    Text(
+                        "Drafts: \(model.storageStats.draft_count) · Text: \(formatBytes(model.storageStats.total_text_bytes)) · DB: \(formatBytes(Int(model.storageStats.db_file_bytes)))"
+                    )
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+                }
+            }
+            .formStyle(.grouped)
+
+            Divider()
+
+            HStack(spacing: 8) {
+                Button("Prune Now") {
+                    model.pruneNow()
+                }
+
+                Button(role: .destructive) {
+                    if !clearArmed {
+                        clearArmed = true
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .seconds(4))
+                            clearArmed = false
+                        }
+                    } else {
+                        clearArmed = false
+                        model.clearAll()
+                    }
+                } label: {
+                    Text(clearArmed ? "Confirm Clear All?" : "Clear All")
+                }
+
+                Spacer()
+
+                if !model.settingsHint.isEmpty {
+                    Text(model.settingsHint)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+        }
+    }
+
+    private var aboutView: some View {
+        VStack(spacing: 14) {
+            Spacer(minLength: 4)
+
+            if let url = resolveProjectAsset("128x128@2x.png"), let img = NSImage(contentsOf: url) {
+                Image(nsImage: img)
+                    .resizable()
+                    .frame(width: 64, height: 64)
+            }
+
+            HStack(spacing: 8) {
+                Text("draftback")
+                    .font(.system(size: 18, weight: .semibold))
+                Text("v0.1.0")
+                    .font(.system(size: 11, weight: .medium))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 2)
+                    .background(.quaternary, in: Capsule())
+            }
+
+            Text("100% offline, encrypted draft recovery for macOS (Native SwiftUI).")
+                .font(.system(size: 12.5))
+                .foregroundStyle(.secondary)
+
+            VStack(spacing: 0) {
+                aboutRow("Developer", "sonnh (@sonnguyen2000-github)")
+                Divider()
+                aboutRow("Copyright", "© 2026 · MIT License")
+                Divider()
+                aboutRow("Security", "SQLCipher AES-256 · OS Keychain · Zero network calls")
+            }
+            .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 10))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10)
+                    .strokeBorder(.separator, lineWidth: 0.5)
+            )
+            .padding(.horizontal, 28)
+
+            HStack(spacing: 10) {
+                Button("GitHub Repo") {
+                    if let url = URL(string: "https://github.com/sonnguyen2000-github/draftback") {
+                        NSWorkspace.shared.open(url)
+                    }
+                }
+                Button("Copy Diagnostics") {
+                    model.copyDiagnostics()
+                }
+                Button("Report a Bug") {
+                    let body = """
+                    ### Environment
+                    - draftback: v0.1.0 (SwiftUI)
+                    - OS: macOS \(ProcessInfo.processInfo.operatingSystemVersionString)
+                    """
+                    let encodedTitle = "[Bug]: ".addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+                    let encodedBody = body.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+                    if let url = URL(string: "https://github.com/sonnguyen2000-github/draftback/issues/new?title=\(encodedTitle)&body=\(encodedBody)") {
+                        NSWorkspace.shared.open(url)
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+            }
+
+            Spacer(minLength: 4)
+        }
+        .padding(.horizontal, 16)
+    }
+
+    private func aboutRow(_ key: String, _ val: String) -> some View {
+        HStack {
+            Text(key)
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+            Spacer()
+            Text(val)
+                .font(.system(size: 12, weight: .medium))
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+    }
+
+    private var statusbar: some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(model.status.paused ? Color.yellow : Color.green)
+                .frame(width: 7, height: 7)
+
+            Text(statusSummaryText)
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+
+            Spacer()
+
+            Text(model.status.shortcut)
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+    }
+
+    private var statusSummaryText: String {
+        let base = model.status.paused ? "Paused" : "Watching"
+        guard model.settings.show_advanced else { return base }
+        let ax = model.status.accessibility ? "ok" : "denied"
+        let hid = model.status.input_monitoring ? "ok" : "denied"
+        let db = model.status.store_ready ? "ready" : "unavailable"
+        return "\(base) · AX: \(ax) · HID: \(hid) · Encrypted DB: \(db)"
+    }
+
+    private func scheduleNumberSave() {
+        numberSaveTask?.cancel()
+        numberSaveTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled else { return }
+            model.saveSettings()
+        }
+    }
+
+    private func previewMetaText(_ item: DraftItem) -> String {
+        if model.settings.show_advanced {
+            let win = item.window_title.map { " · \($0)" } ?? ""
+            let inputSrc: String = {
+                guard item.source == "fallback", let raw = item.input_source_id else { return "" }
+                let short = raw.split(separator: ".").last.map(String.init) ?? raw
+                return " · \(short)"
+            }()
+            return "\(item.app_name)\(win) (\(item.source)\(inputSrc)) · \(formatTime(item.updated_at_ms))"
+        }
+        return "\(item.app_name) · \(formatTime(item.updated_at_ms))"
+    }
+
+    private var groupedDrafts: [(title: String, items: [DraftItem])] {
+        let cal = Calendar.current
+        var buckets: [(title: String, items: [DraftItem])] = []
+        for item in model.drafts {
+            let date = Date(timeIntervalSince1970: TimeInterval(item.updated_at_ms) / 1000.0)
+            let label: String
+            if cal.isDateInToday(date) {
+                label = "Today"
+            } else if cal.isDateInYesterday(date) {
+                label = "Yesterday"
+            } else {
+                label = date.formatted(date: .abbreviated, time: .omitted)
+            }
+            if let lastIdx = buckets.indices.last, buckets[lastIdx].title == label {
+                buckets[lastIdx].items.append(item)
+            } else {
+                buckets.append((title: label, items: [item]))
+            }
+        }
+        return buckets
+    }
+
+    private func formatTime(_ ms: UInt64) -> String {
+        let date = Date(timeIntervalSince1970: TimeInterval(ms) / 1000.0)
+        return date.formatted(date: .omitted, time: .standard)
+    }
+
+    private func formatBytes(_ bytes: Int) -> String {
+        if bytes < 1024 { return "\(bytes) B" }
+        if bytes < 1024 * 1024 { return String(format: "%.1f KB", Double(bytes) / 1024.0) }
+        return String(format: "%.2f MB", Double(bytes) / (1024.0 * 1024.0))
+    }
+}

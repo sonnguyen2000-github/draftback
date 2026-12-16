@@ -6,12 +6,14 @@ pub mod vietnamese;
 use std::fmt;
 
 pub use storage::{
-    DraftRecord, DraftStore, NewDraft, PruneStats, RetentionConfig, StorageError, StorageSettings,
-    StorageStats, ThemePreference, default_db_path, default_settings_path, load_settings,
-    save_settings,
+    DraftRecord, DraftStore, FallbackDecoderPreference, NewDraft, PruneStats, RetentionConfig,
+    StorageError, StorageSettings, StorageStats, ThemePreference, default_db_path,
+    default_settings_path, load_settings, save_settings,
 };
 pub use vietnamese::{
-    DecodeMode, KeyInput, KeystrokeBuffer, decode_vietnamese, rescue_fast_submit_keys,
+    DecodeMode, KeyInput, KeystrokeBuffer, decode_fallback, decode_japanese_romaji,
+    decode_korean_2set, decode_vietnamese, rescue_fast_submit_keys,
+    resolve_decode_mode_for_input_source,
 };
 
 /// Default maximum byte length stored for a single `AXValue` snapshot.

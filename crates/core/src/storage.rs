@@ -67,6 +67,7 @@ pub struct NewDraft {
     pub source: String,
     pub raw_text: String,
     pub decoded_text: String,
+    pub input_source_id: Option<String>,
     pub timestamp_ms: u64,
 }
 
@@ -78,6 +79,7 @@ pub struct DraftRecord {
     pub source: String,
     pub raw_text: String,
     pub decoded_text: String,
+    pub input_source_id: Option<String>,
     pub byte_len: usize,
     pub created_at_ms: u64,
     pub updated_at_ms: u64,
@@ -104,6 +106,32 @@ pub enum ThemePreference {
     Light,
 }
 
+/// Default fallback language/input-method decoder preference persisted in `settings.json`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FallbackDecoderPreference {
+    #[default]
+    Auto,
+    Raw,
+    Telex,
+    Vni,
+    Korean,
+    Japanese,
+}
+
+impl FallbackDecoderPreference {
+    pub fn to_decode_mode(self) -> crate::DecodeMode {
+        match self {
+            Self::Auto => crate::DecodeMode::Auto,
+            Self::Raw => crate::DecodeMode::Raw,
+            Self::Telex => crate::DecodeMode::Telex,
+            Self::Vni => crate::DecodeMode::Vni,
+            Self::Korean => crate::DecodeMode::Korean2Set,
+            Self::Japanese => crate::DecodeMode::JapaneseRomaji,
+        }
+    }
+}
+
 /// User-configurable storage, retention, and RAM/cache limits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StorageSettings {
@@ -117,7 +145,11 @@ pub struct StorageSettings {
     #[serde(default)]
     pub show_dock_icon: bool,
     #[serde(default)]
+    pub open_at_login: bool,
+    #[serde(default)]
     pub theme: ThemePreference,
+    #[serde(default)]
+    pub fallback_decoder: FallbackDecoderPreference,
 }
 
 impl Default for StorageSettings {
@@ -129,7 +161,9 @@ impl Default for StorageSettings {
             ignore_option_shortcuts: true,
             show_advanced: false,
             show_dock_icon: false,
+            open_at_login: false,
             theme: ThemePreference::System,
+            fallback_decoder: FallbackDecoderPreference::Auto,
         }
     }
 }
@@ -144,7 +178,9 @@ impl StorageSettings {
             ignore_option_shortcuts: self.ignore_option_shortcuts,
             show_advanced: self.show_advanced,
             show_dock_icon: self.show_dock_icon,
+            open_at_login: self.open_at_login,
             theme: self.theme,
+            fallback_decoder: self.fallback_decoder,
         }
     }
 
@@ -237,6 +273,7 @@ impl DraftStore {
                  source TEXT NOT NULL,
                  raw_text TEXT NOT NULL,
                  decoded_text TEXT NOT NULL,
+                 input_source_id TEXT,
                  byte_len INTEGER NOT NULL,
                  created_at_ms INTEGER NOT NULL,
                  updated_at_ms INTEGER NOT NULL
@@ -274,6 +311,8 @@ impl DraftStore {
                  VALUES (new.id, new.decoded_text, new.raw_text, new.app_name, COALESCE(new.window_title, ''));
              END;",
         )?;
+
+        let _ = conn.execute("ALTER TABLE drafts ADD COLUMN input_source_id TEXT", []);
 
         Ok(Self {
             conn,
@@ -336,18 +375,24 @@ impl DraftStore {
 
         let existing: Option<(i64, String, String, i64)> = if draft.source == "fallback" {
             // Fallback apps (e.g., Sublime Text untitled tabs) often mutate `window_title`
-            // on every keystroke, so match active fallback sessions by app + bundle_id.
+            // on every keystroke, so match active fallback sessions by app + bundle_id + input_source_id.
             self.conn
                 .query_row(
                     "SELECT id, raw_text, decoded_text, updated_at_ms
                      FROM drafts
                      WHERE app_name = ?1
                        AND bundle_id IS ?2
+                       AND input_source_id IS ?3
                        AND source = 'fallback'
-                       AND updated_at_ms >= ?3
+                       AND updated_at_ms >= ?4
                      ORDER BY updated_at_ms DESC, id DESC
                      LIMIT 1",
-                    params![draft.context.app_name, draft.context.bundle_id, cutoff_i64],
+                    params![
+                        draft.context.app_name,
+                        draft.context.bundle_id,
+                        draft.input_source_id,
+                        cutoff_i64
+                    ],
                     |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
                 )
                 .optional()?
@@ -386,7 +431,15 @@ impl DraftStore {
                 let prev_ts = u64::try_from(prev_updated_ms.max(0)).unwrap_or(0);
                 let gap_ms = draft.timestamp_ms.saturating_sub(prev_ts);
                 let merged_raw = merge_fallback_raw(&prev_raw, &draft.raw_text, gap_ms);
-                let redecoded = crate::decode_vietnamese(&merged_raw, crate::DecodeMode::Telex);
+                let redecoded = if draft.input_source_id.is_some() {
+                    crate::decode_fallback(
+                        &merged_raw,
+                        crate::DecodeMode::Auto,
+                        draft.input_source_id.as_deref(),
+                    )
+                } else {
+                    crate::decode_vietnamese(&merged_raw, crate::DecodeMode::Telex)
+                };
                 (merged_raw, redecoded)
             };
             let byte_len = i64::try_from(new_raw.len().max(new_decoded.len())).unwrap_or(i64::MAX);
@@ -412,8 +465,8 @@ impl DraftStore {
             self.conn.execute(
                 "INSERT INTO drafts (
                      app_name, bundle_id, window_title, source,
-                     raw_text, decoded_text, byte_len, created_at_ms, updated_at_ms
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                     raw_text, decoded_text, input_source_id, byte_len, created_at_ms, updated_at_ms
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
                 params![
                     draft.context.app_name,
                     draft.context.bundle_id,
@@ -421,6 +474,7 @@ impl DraftStore {
                     draft.source,
                     draft.raw_text,
                     draft.decoded_text,
+                    draft.input_source_id,
                     byte_len,
                     ts,
                     ts,
@@ -475,7 +529,7 @@ impl DraftStore {
     pub fn recent(&self, limit: usize) -> Result<Vec<DraftRecord>, StorageError> {
         let mut stmt = self.conn.prepare(
             "SELECT id, app_name, bundle_id, window_title, source,
-                    raw_text, decoded_text, byte_len, created_at_ms, updated_at_ms
+                    raw_text, decoded_text, input_source_id, byte_len, created_at_ms, updated_at_ms
              FROM drafts
              ORDER BY updated_at_ms DESC, id DESC
              LIMIT ?1",
@@ -492,7 +546,7 @@ impl DraftStore {
 
         let mut stmt = self.conn.prepare(
             "SELECT d.id, d.app_name, d.bundle_id, d.window_title, d.source,
-                    d.raw_text, d.decoded_text, d.byte_len, d.created_at_ms, d.updated_at_ms
+                    d.raw_text, d.decoded_text, d.input_source_id, d.byte_len, d.created_at_ms, d.updated_at_ms
              FROM drafts_fts f
              JOIN drafts d ON d.id = f.rowid
              WHERE drafts_fts MATCH ?1
@@ -518,9 +572,10 @@ fn row_to_record(row: &rusqlite::Row<'_>) -> rusqlite::Result<DraftRecord> {
         source: row.get(4)?,
         raw_text: row.get(5)?,
         decoded_text: row.get(6)?,
-        byte_len: usize::try_from(row.get::<_, i64>(7)?.max(0)).unwrap_or(0),
-        created_at_ms: u64::try_from(row.get::<_, i64>(8)?.max(0)).unwrap_or(0),
-        updated_at_ms: u64::try_from(row.get::<_, i64>(9)?.max(0)).unwrap_or(0),
+        input_source_id: row.get(7)?,
+        byte_len: usize::try_from(row.get::<_, i64>(8)?.max(0)).unwrap_or(0),
+        created_at_ms: u64::try_from(row.get::<_, i64>(9)?.max(0)).unwrap_or(0),
+        updated_at_ms: u64::try_from(row.get::<_, i64>(10)?.max(0)).unwrap_or(0),
     })
 }
 
@@ -660,8 +715,9 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     use super::{
-        DraftStore, NewDraft, PruneStats, RetentionConfig, StorageError, StorageSettings,
-        ThemePreference, generate_hex_key, load_settings, save_settings,
+        DraftStore, FallbackDecoderPreference, NewDraft, PruneStats, RetentionConfig,
+        StorageError, StorageSettings, ThemePreference, generate_hex_key, load_settings,
+        save_settings,
     };
     use crate::AppContext;
 
@@ -697,6 +753,7 @@ mod tests {
                     source: "ax".to_string(),
                     raw_text: secret.to_string(),
                     decoded_text: secret.to_string(),
+                    input_source_id: None,
                     timestamp_ms: 1_000,
                 })
                 .expect("save draft");
@@ -739,6 +796,7 @@ mod tests {
                 source: "ax".to_string(),
                 raw_text: "hello".to_string(),
                 decoded_text: "hello".to_string(),
+                input_source_id: None,
                 timestamp_ms: 1_000,
             })
             .unwrap();
@@ -748,6 +806,7 @@ mod tests {
                 source: "ax".to_string(),
                 raw_text: "hello world".to_string(),
                 decoded_text: "hello world".to_string(),
+                input_source_id: None,
                 timestamp_ms: 3_000,
             })
             .unwrap();
@@ -759,6 +818,7 @@ mod tests {
                 source: "fallback".to_string(),
                 raw_text: "khi chuwa ".to_string(),
                 decoded_text: "khi chưa ".to_string(),
+                input_source_id: None,
                 timestamp_ms: 4_000,
             })
             .unwrap();
@@ -768,6 +828,7 @@ mod tests {
                 source: "fallback".to_string(),
                 raw_text: "cos tuwngf".to_string(),
                 decoded_text: "có từng".to_string(),
+                input_source_id: None,
                 timestamp_ms: 6_000,
             })
             .unwrap();
@@ -780,6 +841,7 @@ mod tests {
                 source: "fallback".to_string(),
                 raw_text: "ow tooi".to_string(),
                 decoded_text: "ơ tôi".to_string(),
+                input_source_id: None,
                 timestamp_ms: 9_500,
             })
             .unwrap();
@@ -792,6 +854,7 @@ mod tests {
                 source: "fallback".to_string(),
                 raw_text: "phien moi".to_string(),
                 decoded_text: "phiên mới".to_string(),
+                input_source_id: None,
                 timestamp_ms: 15_000,
             })
             .unwrap();
@@ -817,6 +880,7 @@ mod tests {
                 source: "ax".to_string(),
                 raw_text: "xin chào việt nam".to_string(),
                 decoded_text: "xin chào việt nam".to_string(),
+                input_source_id: None,
                 timestamp_ms: 1_000,
             })
             .unwrap();
@@ -826,6 +890,7 @@ mod tests {
                 source: "ax".to_string(),
                 raw_text: "meeting at 3pm".to_string(),
                 decoded_text: "meeting at 3pm".to_string(),
+                input_source_id: None,
                 timestamp_ms: 2_000,
             })
             .unwrap();
@@ -855,6 +920,7 @@ mod tests {
                 source: "ax".to_string(),
                 raw_text: "old".to_string(),
                 decoded_text: "old".to_string(),
+                input_source_id: None,
                 timestamp_ms: 100,
             })
             .unwrap();
@@ -864,6 +930,7 @@ mod tests {
                 source: "ax".to_string(),
                 raw_text: "1234567890".to_string(),
                 decoded_text: "1234567890".to_string(),
+                input_source_id: None,
                 timestamp_ms: 1_500,
             })
             .unwrap();
@@ -873,6 +940,7 @@ mod tests {
                 source: "ax".to_string(),
                 raw_text: "abcdefghij".to_string(),
                 decoded_text: "abcdefghij".to_string(),
+                input_source_id: None,
                 timestamp_ms: 1_600,
             })
             .unwrap();
@@ -901,7 +969,9 @@ mod tests {
             ignore_option_shortcuts: false,
             show_advanced: true,
             show_dock_icon: true,
+            open_at_login: true,
             theme: ThemePreference::Dark,
+            fallback_decoder: FallbackDecoderPreference::Auto,
         };
         save_settings(&path, &extreme).expect("save settings");
         let loaded = load_settings(&path);
@@ -914,7 +984,9 @@ mod tests {
                 ignore_option_shortcuts: false,
                 show_advanced: true,
                 show_dock_icon: true,
+                open_at_login: true,
                 theme: ThemePreference::Dark,
+                fallback_decoder: FallbackDecoderPreference::Auto,
             }
         );
 
@@ -942,6 +1014,7 @@ mod tests {
                 source: "ax".to_string(),
                 raw_text: "hello".to_string(),
                 decoded_text: "hello".to_string(),
+                input_source_id: None,
                 timestamp_ms: 1_000,
             })
             .unwrap();
@@ -968,6 +1041,7 @@ mod tests {
                 source: "ax".to_string(),
                 raw_text: "phùng".to_string(),
                 decoded_text: "phùng".to_string(),
+                input_source_id: None,
                 timestamp_ms: 1_000,
             })
             .unwrap();
@@ -978,6 +1052,7 @@ mod tests {
                 source: "ax".to_string(),
                 raw_text: "phùng khánh linh".to_string(),
                 decoded_text: "phùng khánh linh".to_string(),
+                input_source_id: None,
                 timestamp_ms: 2_000,
             })
             .unwrap();
@@ -990,6 +1065,7 @@ mod tests {
                 source: "ax".to_string(),
                 raw_text: "thời tiết hôm nay".to_string(),
                 decoded_text: "thời tiết hôm nay".to_string(),
+                input_source_id: None,
                 timestamp_ms: 10_000,
             })
             .unwrap();
@@ -999,5 +1075,58 @@ mod tests {
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].decoded_text, "thời tiết hôm nay");
         assert_eq!(rows[1].decoded_text, "phùng khánh linh");
+    }
+
+    #[test]
+    fn fallback_input_source_splits_sessions_and_settings_roundtrip() {
+        let mut store = DraftStore::open_in_memory(&generate_hex_key(), RetentionConfig::default())
+            .unwrap();
+        let ctx = AppContext {
+            app_name: "Sublime Text".to_string(),
+            bundle_id: Some("com.sublimetext.4".to_string()),
+            window_title: Some("untitled".to_string()),
+        };
+
+        let id_en = store
+            .save_draft(NewDraft {
+                context: ctx.clone(),
+                source: "fallback".to_string(),
+                raw_text: "food".to_string(),
+                decoded_text: "food".to_string(),
+                input_source_id: Some("com.apple.keylayout.ABC".to_string()),
+                timestamp_ms: 1_000,
+            })
+            .unwrap();
+
+        let id_vi = store
+            .save_draft(NewDraft {
+                context: ctx,
+                source: "fallback".to_string(),
+                raw_text: "xin chaof".to_string(),
+                decoded_text: "xin chào".to_string(),
+                input_source_id: Some("com.apple.inputmethod.VietnameseIM.Telex".to_string()),
+                timestamp_ms: 2_000,
+            })
+            .unwrap();
+
+        assert_ne!(id_en, id_vi);
+        let rows = store.recent(10).unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(
+            rows[0].input_source_id.as_deref(),
+            Some("com.apple.inputmethod.VietnameseIM.Telex")
+        );
+        assert_eq!(
+            rows[1].input_source_id.as_deref(),
+            Some("com.apple.keylayout.ABC")
+        );
+
+        let settings = StorageSettings {
+            fallback_decoder: FallbackDecoderPreference::Korean,
+            ..StorageSettings::default()
+        };
+        let json = serde_json::to_string(&settings).unwrap();
+        let parsed: StorageSettings = serde_json::from_str(&json).unwrap();
+        assert_eq!(parsed.fallback_decoder, FallbackDecoderPreference::Korean);
     }
 }
