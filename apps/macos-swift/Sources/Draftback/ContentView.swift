@@ -18,7 +18,7 @@ struct ContentView: View {
                 mainView
             }
         }
-        .frame(minWidth: 680, minHeight: 460)
+        .frame(minWidth: 680, minHeight: 500)
         .overlay(alignment: .bottomTrailing) {
             if let toast = model.toastMessage {
                 Text(toast)
@@ -113,16 +113,6 @@ struct ContentView: View {
 
     private var onboardingView: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 16) {
-                onboardingStepPill(index: 0, title: "1. Welcome")
-                onboardingStepPill(index: 1, title: "2. Vault")
-                onboardingStepPill(index: 2, title: "3. Permissions")
-            }
-            .padding(.top, 20)
-            .padding(.bottom, 16)
-
-            Divider()
-
             Group {
                 switch onboardingStep {
                 case 0:
@@ -170,7 +160,16 @@ struct ContentView: View {
                 }
             }
             .padding(.horizontal, 24)
-            .padding(.vertical, 14)
+            .padding(.vertical, 12)
+        }
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                HStack(spacing: 12) {
+                    onboardingStepPill(index: 0, title: "1. Welcome")
+                    onboardingStepPill(index: 1, title: "2. Vault")
+                    onboardingStepPill(index: 2, title: "3. Permissions")
+                }
+            }
         }
     }
 
@@ -196,13 +195,13 @@ struct ContentView: View {
     }
 
     private var onboardingWelcomeStep: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: 14) {
             Spacer(minLength: 4)
 
             if let url = resolveProjectAsset("128x128@2x.png"), let img = NSImage(contentsOf: url) {
                 Image(nsImage: img)
                     .resizable()
-                    .frame(width: 64, height: 64)
+                    .frame(width: 56, height: 56)
             }
 
             VStack(spacing: 5) {
@@ -335,9 +334,10 @@ struct ContentView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Input Monitoring")
                             .font(.system(size: 13, weight: .medium))
-                        Text("Fallback capture for code editors, terminals, and web canvases.")
+                        Text("Fallback capture for editors & terminals (requires Relaunch after enabling).")
                             .font(.system(size: 11.5))
                             .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer()
                     if model.status.input_monitoring {
@@ -345,11 +345,19 @@ struct ContentView: View {
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(.green)
                     } else {
-                        Button("Grant") {
-                            model.requestInputMonitoring()
+                        HStack(spacing: 6) {
+                            Button("Grant") {
+                                model.requestInputMonitoring()
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.small)
+
+                            Button("Relaunch") {
+                                model.relaunchApp()
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
                         }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
                     }
                 }
                 .padding(.horizontal, 14)
@@ -424,11 +432,17 @@ struct ContentView: View {
         HStack {
             Image(systemName: "keyboard")
                 .foregroundStyle(.orange)
-            Text("Input Monitoring is required for editors, terminals, and web inputs.")
+            Text("Input Monitoring needs a relaunch after enabling in System Settings.")
                 .font(.system(size: 12))
             Spacer()
-            Button("Open Input Monitoring") {
+            Button("Open Settings") {
                 model.requestInputMonitoring()
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+
+            Button("Relaunch") {
+                model.relaunchApp()
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.small)

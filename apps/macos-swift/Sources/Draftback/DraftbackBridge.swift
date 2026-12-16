@@ -387,6 +387,20 @@ final class DraftbackModel {
         refreshStatus()
     }
 
+    func relaunchApp() {
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/bin/sh")
+        if Bundle.main.bundlePath.hasSuffix(".app") {
+            proc.arguments = ["-c", "sleep 0.3 && /usr/bin/open -n \"$1\"", "_", Bundle.main.bundlePath]
+        } else if let execPath = Bundle.main.executablePath ?? CommandLine.arguments.first {
+            proc.arguments = ["-c", "sleep 0.3 && \"$1\" --open", "_", execPath]
+        } else {
+            return
+        }
+        try? proc.run()
+        NSApp.terminate(nil)
+    }
+
     func setInputSource(_ inputSourceID: String?) {
         guard let engine else { return }
         if let inputSourceID {
