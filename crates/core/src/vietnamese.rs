@@ -127,6 +127,26 @@ impl KeystrokeBuffer {
         flushed
     }
 
+    /// Flushes buffered keystrokes immediately if the active app (`app_name` / `bundle_id`)
+    /// changed since the previous keystroke, even before any new key is typed.
+    pub fn flush_if_app_changed(
+        &mut self,
+        context: &AppContext,
+        now_ms: u64,
+    ) -> Option<CaptureEvent> {
+        let prev = self.context.as_mut()?;
+        if prev.app_name != context.app_name || prev.bundle_id != context.bundle_id {
+            let flushed = self.flush_now(now_ms);
+            self.context = Some(context.clone());
+            flushed
+        } else {
+            if prev.window_title != context.window_title {
+                prev.window_title = context.window_title.clone();
+            }
+            None
+        }
+    }
+
     /// Flushes the buffer if `debounce_ms` has elapsed since the last keystroke.
     pub fn flush_due(&mut self, now_ms: u64) -> Option<CaptureEvent> {
         if !self.text.is_empty() && now_ms.saturating_sub(self.last_key_ms) >= self.debounce_ms {
@@ -152,6 +172,23 @@ impl KeystrokeBuffer {
     }
 }
 
+/// Reconstructs a submitted draft from hardware keystrokes when an AX field was
+/// typed into and cleared by `Enter` between two AX polls.
+pub fn rescue_fast_submit_keys(
+    context: AppContext,
+    keys: &[KeyInput],
+    now_ms: u64,
+) -> Option<CaptureEvent> {
+    if !keys.contains(&KeyInput::Enter) {
+        return None;
+    }
+    let mut buf = KeystrokeBuffer::new(0, crate::DEFAULT_MAX_SNAPSHOT_BYTES);
+    for &key in keys {
+        let _ = buf.push_key(context.clone(), key, now_ms);
+    }
+    buf.flush_now(now_ms)
+}
+
 fn trim_leading_to_max_bytes(text: &mut String, max_bytes: usize) {
     if max_bytes == 0 {
         text.clear();
@@ -170,7 +207,9 @@ fn trim_leading_to_max_bytes(text: &mut String, max_bytes: usize) {
 
 #[cfg(test)]
 mod tests {
-    use super::{DecodeMode, KeyInput, KeystrokeBuffer, decode_vietnamese};
+    use super::{
+        DecodeMode, KeyInput, KeystrokeBuffer, decode_vietnamese, rescue_fast_submit_keys,
+    };
     use crate::{AppContext, CaptureEvent};
 
     fn ctx(app: &str) -> AppContext {
@@ -272,6 +311,59 @@ mod tests {
                 text: typed.to_string(),
                 timestamp_ms: 5000,
             }
+        );
+    }
+
+    #[test]
+    fn keystroke_buffer_flushes_on_app_change_without_new_keys() {
+        let mut buf = KeystrokeBuffer::new(1200, 1024);
+        let term = ctx("Terminal");
+        let chrome = ctx("Chrome");
+
+        assert!(buf.push_key(term.clone(), KeyInput::Char('l'), 1000).is_none());
+        assert!(buf.push_key(term.clone(), KeyInput::Char('s'), 1050).is_none());
+
+        // Switching to Chrome without typing anything yet must still flush "ls".
+        let flushed = buf.flush_if_app_changed(&chrome, 1100);
+        assert_eq!(
+            flushed,
+            Some(CaptureEvent::TextSnapshot {
+                context: term,
+                text: "ls".to_string(),
+                timestamp_ms: 1100,
+            })
+        );
+        assert!(buf.flush_now(1200).is_none());
+    }
+
+    #[test]
+    fn rescue_fast_submit_keys_recovers_fast_enter_and_ignores_non_submit() {
+        let slack = ctx("Slack");
+        let rescued = rescue_fast_submit_keys(
+            slack.clone(),
+            &[
+                KeyInput::Char('h'),
+                KeyInput::Char('i'),
+                KeyInput::Backspace,
+                KeyInput::Char('e'),
+                KeyInput::Char('y'),
+                KeyInput::Enter,
+            ],
+            2000,
+        );
+        assert_eq!(
+            rescued,
+            Some(CaptureEvent::TextSnapshot {
+                context: slack.clone(),
+                text: "hey\n".to_string(),
+                timestamp_ms: 2000,
+            })
+        );
+
+        assert!(rescue_fast_submit_keys(slack.clone(), &[KeyInput::Enter], 2000).is_none());
+        assert!(
+            rescue_fast_submit_keys(slack, &[KeyInput::Char('a'), KeyInput::Char('b')], 2000)
+                .is_none()
         );
     }
 }

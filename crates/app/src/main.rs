@@ -21,9 +21,12 @@ use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut,
 const TRAY_ID: &str = "draftback-tray";
 
 #[cfg(target_os = "macos")]
+use std::time::{Duration, Instant};
+
+#[cfg(target_os = "macos")]
 use draftback_core::{
-    CaptureError, CaptureEvent, DEFAULT_MAX_SNAPSHOT_BYTES, DraftDebouncer, KeystrokeBuffer,
-    NewDraft, PlatformCapture, PrivacyConfig,
+    AppContext, CaptureError, CaptureEvent, DEFAULT_MAX_SNAPSHOT_BYTES, DraftDebouncer, KeyInput,
+    KeystrokeBuffer, NewDraft, PlatformCapture, PrivacyConfig, rescue_fast_submit_keys,
 };
 #[cfg(target_os = "macos")]
 use draftback_macos::CaptureStep;
@@ -621,6 +624,44 @@ fn toggle_main_window(app: &tauri::AppHandle) {
 }
 
 #[cfg(target_os = "macos")]
+fn wait_for_next_poll(
+    tap: Option<&draftback_macos::KeystrokeTapHandle>,
+    active: bool,
+) -> Vec<draftback_macos::HardwareKeyEvent> {
+    let max_wait = Duration::from_millis(if active { 40 } else { 150 });
+    let min_coalesce = Duration::from_millis(35);
+
+    let Some(tap) = tap else {
+        std::thread::sleep(max_wait);
+        return Vec::new();
+    };
+
+    let start = Instant::now();
+    let mut keys = tap.recv_batch_timeout(max_wait);
+    if keys.is_empty() {
+        return keys;
+    }
+    if keys.iter().any(|ev| ev.key == KeyInput::Enter) {
+        return keys;
+    }
+
+    // Coalesce burst typing briefly (~35ms) without delaying Enter submits.
+    while start.elapsed() < min_coalesce {
+        let remaining = min_coalesce.saturating_sub(start.elapsed());
+        let more = tap.recv_batch_timeout(remaining);
+        if more.is_empty() {
+            break;
+        }
+        let has_enter = more.iter().any(|ev| ev.key == KeyInput::Enter);
+        keys.extend(more);
+        if has_enter {
+            break;
+        }
+    }
+    keys
+}
+
+#[cfg(target_os = "macos")]
 fn spawn_capture_loop(
     store: Arc<Mutex<Option<DraftStore>>>,
     paused: Arc<AtomicBool>,
@@ -637,6 +678,9 @@ fn spawn_capture_loop(
             let tap_handle = capture.start_keystroke_tap(false).ok();
             let self_pid = std::process::id() as i32;
             let mut last_prune_ms = current_timestamp_ms();
+            let mut pending_keys: Vec<draftback_macos::HardwareKeyEvent> = Vec::new();
+            let mut last_fallback_ctx: Option<AppContext> = None;
+            let mut last_activity_ms: u64 = 0;
 
             loop {
                 let now_ms = current_timestamp_ms();
@@ -644,54 +688,143 @@ fn spawn_capture_loop(
                     tap.set_ignore_option_shortcuts(
                         ignore_option_shortcuts.load(Ordering::Acquire),
                     );
+                    pending_keys.extend(tap.try_recv_all());
                 }
 
                 if paused.load(Ordering::Acquire) {
-                    if let Some(tap) = tap_handle.as_ref() {
-                        let _ = tap.try_recv_all();
+                    if let Some(flushed) = debouncer.flush_now(now_ms) {
+                        persist_event(&store, &app_handle, "ax", &flushed);
                     }
-                    std::thread::sleep(std::time::Duration::from_millis(200));
+                    if let Some(flushed) = keystroke_buffer.flush_now(now_ms) {
+                        persist_event(&store, &app_handle, "fallback", &flushed);
+                    }
+                    last_fallback_ctx = None;
+                    pending_keys.clear();
+                    std::thread::sleep(Duration::from_millis(200));
                     continue;
                 }
 
                 match capture.poll_once(&privacy, self_pid) {
                     Ok(CaptureStep::SelfApp) => {
-                        if let Some(tap) = tap_handle.as_ref() {
-                            let _ = tap.try_recv_all();
+                        if let Some(flushed) = debouncer.flush_now(now_ms) {
+                            persist_event(&store, &app_handle, "ax", &flushed);
                         }
-                        std::thread::sleep(std::time::Duration::from_millis(150));
-                        continue;
-                    }
-                    Ok(CaptureStep::Blocked | CaptureStep::None) => {
-                        if let Some(tap) = tap_handle.as_ref() {
-                            let _ = tap.try_recv_all();
+                        if let Some(prev_ctx) = last_fallback_ctx.take() {
+                            for ev in pending_keys.drain(..) {
+                                if let Some(flushed) = keystroke_buffer.push_key(
+                                    prev_ctx.clone(),
+                                    ev.key,
+                                    ev.timestamp_ms,
+                                ) {
+                                    persist_event(&store, &app_handle, "fallback", &flushed);
+                                }
+                            }
+                        } else {
+                            pending_keys.clear();
                         }
-                    }
-                    Ok(CaptureStep::Snapshot(CaptureEvent::TextSnapshot { context, text, .. })) => {
                         if let Some(flushed) = keystroke_buffer.flush_now(now_ms) {
                             persist_event(&store, &app_handle, "fallback", &flushed);
                         }
-                        if let Some(tap) = tap_handle.as_ref() {
-                            let _ = tap.try_recv_all();
-                        }
-                        if let Some(flushed) = debouncer.observe(context, text, now_ms) {
+                        std::thread::sleep(Duration::from_millis(150));
+                        continue;
+                    }
+                    Ok(CaptureStep::Blocked) => {
+                        // Privacy invariant: discard any buffered/queued fallback keys immediately.
+                        last_fallback_ctx = None;
+                        pending_keys.clear();
+                        if let Some(flushed) = debouncer.flush_now(now_ms) {
                             persist_event(&store, &app_handle, "ax", &flushed);
+                        }
+                        if let Some(flushed) = keystroke_buffer.flush_now(now_ms) {
+                            persist_event(&store, &app_handle, "fallback", &flushed);
+                        }
+                    }
+                    Ok(CaptureStep::None) => {
+                        if let Some(flushed) = debouncer.flush_now(now_ms) {
+                            persist_event(&store, &app_handle, "ax", &flushed);
+                        }
+                        if let Some(prev_ctx) = last_fallback_ctx.take() {
+                            for ev in pending_keys.drain(..) {
+                                if let Some(flushed) = keystroke_buffer.push_key(
+                                    prev_ctx.clone(),
+                                    ev.key,
+                                    ev.timestamp_ms,
+                                ) {
+                                    persist_event(&store, &app_handle, "fallback", &flushed);
+                                }
+                            }
+                        } else {
+                            pending_keys.clear();
+                        }
+                        if let Some(flushed) = keystroke_buffer.flush_now(now_ms) {
+                            persist_event(&store, &app_handle, "fallback", &flushed);
+                        }
+                    }
+                    Ok(CaptureStep::Snapshot(CaptureEvent::TextSnapshot { context, text, .. })) => {
+                        if let Some(prev_ctx) = last_fallback_ctx.take() {
+                            for ev in pending_keys.drain(..) {
+                                if let Some(flushed) = keystroke_buffer.push_key(
+                                    prev_ctx.clone(),
+                                    ev.key,
+                                    ev.timestamp_ms,
+                                ) {
+                                    persist_event(&store, &app_handle, "fallback", &flushed);
+                                }
+                            }
+                            if let Some(flushed) = keystroke_buffer.flush_now(now_ms) {
+                                persist_event(&store, &app_handle, "fallback", &flushed);
+                            }
+                        } else if let Some(flushed) = keystroke_buffer.flush_now(now_ms) {
+                            persist_event(&store, &app_handle, "fallback", &flushed);
+                        }
+
+                        let ax_flushed = debouncer.observe(context.clone(), text.clone(), now_ms);
+                        if let Some(flushed) = ax_flushed {
+                            persist_event(&store, &app_handle, "ax", &flushed);
+                            last_activity_ms = now_ms;
+                            pending_keys.clear();
+                        } else if debouncer.is_dirty() {
+                            last_activity_ms = now_ms;
+                            pending_keys.clear();
+                        } else if !pending_keys.is_empty() {
+                            let keys: Vec<KeyInput> =
+                                pending_keys.drain(..).map(|e| e.key).collect();
+                            if let Some(rescued) = rescue_fast_submit_keys(context, &keys, now_ms) {
+                                if let CaptureEvent::TextSnapshot {
+                                    text: ref rescued_text,
+                                    ..
+                                } = rescued
+                                    && rescued_text.trim() != text.trim()
+                                {
+                                    persist_event(&store, &app_handle, "fallback", &rescued);
+                                }
+                                last_activity_ms = now_ms;
+                            }
                         }
                     }
                     Ok(CaptureStep::Snapshot(_)) => {}
                     Ok(CaptureStep::FallbackContext(ctx)) => {
-                        if let Some(tap) = tap_handle.as_ref() {
-                            for ev in tap.try_recv_all() {
-                                if let Some(flushed) =
-                                    keystroke_buffer.push_key(ctx.clone(), ev.key, ev.timestamp_ms)
-                                {
-                                    persist_event(&store, &app_handle, "fallback", &flushed);
-                                }
+                        if let Some(flushed) = debouncer.flush_now(now_ms) {
+                            persist_event(&store, &app_handle, "ax", &flushed);
+                        }
+                        if let Some(flushed) = keystroke_buffer.flush_if_app_changed(&ctx, now_ms) {
+                            persist_event(&store, &app_handle, "fallback", &flushed);
+                        }
+                        last_fallback_ctx = Some(ctx.clone());
+                        if !pending_keys.is_empty() {
+                            last_activity_ms = now_ms;
+                        }
+                        for ev in pending_keys.drain(..) {
+                            if let Some(flushed) =
+                                keystroke_buffer.push_key(ctx.clone(), ev.key, ev.timestamp_ms)
+                            {
+                                persist_event(&store, &app_handle, "fallback", &flushed);
                             }
                         }
                     }
                     Err(CaptureError::PermissionDenied) => {
-                        std::thread::sleep(std::time::Duration::from_millis(500));
+                        pending_keys.clear();
+                        std::thread::sleep(Duration::from_millis(500));
                         continue;
                     }
                     Err(_) => {}
@@ -714,7 +847,9 @@ fn spawn_capture_loop(
                     last_prune_ms = flush_now_ms;
                 }
 
-                std::thread::sleep(std::time::Duration::from_millis(150));
+                let active = debouncer.is_dirty()
+                    || flush_now_ms.saturating_sub(last_activity_ms) < 1000;
+                pending_keys = wait_for_next_poll(tap_handle.as_ref(), active);
             }
         })
         .expect("failed to spawn capture daemon thread");

@@ -10,7 +10,9 @@ pub use storage::{
     StorageStats, ThemePreference, default_db_path, default_settings_path, load_settings,
     save_settings,
 };
-pub use vietnamese::{DecodeMode, KeyInput, KeystrokeBuffer, decode_vietnamese};
+pub use vietnamese::{
+    DecodeMode, KeyInput, KeystrokeBuffer, decode_vietnamese, rescue_fast_submit_keys,
+};
 
 /// Default maximum byte length stored for a single `AXValue` snapshot.
 pub const DEFAULT_MAX_SNAPSHOT_BYTES: usize = 64 * 1024;
@@ -168,6 +170,7 @@ impl DraftDebouncer {
             let same_app = prev.context.app_name == context.app_name
                 && prev.context.bundle_id == context.bundle_id;
             let same_doc_edit = prev.dirty
+                && !text.trim().is_empty()
                 && (text.starts_with(&prev.last_observed) || prev.last_observed.starts_with(&text));
 
             if same_app && same_doc_edit {
@@ -181,15 +184,30 @@ impl DraftDebouncer {
         match self.pending.as_mut() {
             Some(current) => {
                 if current.last_observed != text {
-                    let stored = if text.len() <= self.max_snapshot_bytes {
-                        text.clone()
+                    if text.trim().is_empty() {
+                        if current.dirty && !current.stored_text.trim().is_empty() {
+                            flushed = Some(CaptureEvent::TextSnapshot {
+                                context: current.context.clone(),
+                                text: std::mem::take(&mut current.stored_text),
+                                timestamp_ms: now_ms,
+                            });
+                        } else {
+                            current.stored_text.clear();
+                        }
+                        current.dirty = false;
+                        current.last_observed = text;
+                        current.last_change_ms = now_ms;
                     } else {
-                        extract_edit_window(&current.last_observed, &text, self.max_snapshot_bytes)
-                    };
-                    current.dirty = !stored.trim().is_empty();
-                    current.stored_text = stored;
-                    current.last_observed = text;
-                    current.last_change_ms = now_ms;
+                        let stored = if text.len() <= self.max_snapshot_bytes {
+                            text.clone()
+                        } else {
+                            extract_edit_window(&current.last_observed, &text, self.max_snapshot_bytes)
+                        };
+                        current.dirty = !stored.trim().is_empty();
+                        current.stored_text = stored;
+                        current.last_observed = text;
+                        current.last_change_ms = now_ms;
+                    }
                 }
             }
             None => {
@@ -204,6 +222,13 @@ impl DraftDebouncer {
         }
 
         flushed
+    }
+
+    /// Returns `true` if a non-empty dirty draft is currently waiting to be flushed.
+    pub fn is_dirty(&self) -> bool {
+        self.pending
+            .as_ref()
+            .is_some_and(|draft| draft.dirty && !draft.stored_text.trim().is_empty())
     }
 
     /// Flushes the pending draft if `debounce_ms` has elapsed since its last change.
@@ -404,5 +429,48 @@ mod tests {
 
         assert!(debouncer.observe(notes, "   \n\t ".to_string(), 3100).is_none());
         assert!(debouncer.flush_due(5000).is_none());
+    }
+
+    #[test]
+    fn debouncer_flushes_dirty_draft_when_field_clears_on_submit() {
+        let mut debouncer = DraftDebouncer::new(1200);
+        let chat = ctx("Slack", Some("#general"));
+
+        assert!(debouncer.observe(chat.clone(), String::new(), 900).is_none());
+        assert!(debouncer.observe(chat.clone(), "hello world".to_string(), 1000).is_none());
+        assert!(debouncer.is_dirty());
+
+        let flushed = debouncer.observe(chat, String::new(), 1100);
+        assert_eq!(
+            flushed,
+            Some(CaptureEvent::TextSnapshot {
+                context: ctx("Slack", Some("#general")),
+                text: "hello world".to_string(),
+                timestamp_ms: 1100,
+            })
+        );
+        assert!(!debouncer.is_dirty());
+        assert!(debouncer.flush_due(5000).is_none());
+    }
+
+    #[test]
+    fn debouncer_flushes_dirty_draft_when_window_title_changes_and_field_clears() {
+        let mut debouncer = DraftDebouncer::new(1200);
+        let before = ctx("Chrome", Some("New Tab"));
+        let after = ctx("Chrome", Some("Google Search"));
+
+        assert!(debouncer.observe(before.clone(), String::new(), 900).is_none());
+        assert!(debouncer.observe(before.clone(), "search query".to_string(), 1000).is_none());
+
+        let flushed = debouncer.observe(after, String::new(), 1150);
+        assert_eq!(
+            flushed,
+            Some(CaptureEvent::TextSnapshot {
+                context: before,
+                text: "search query".to_string(),
+                timestamp_ms: 1150,
+            })
+        );
+        assert!(!debouncer.is_dirty());
     }
 }

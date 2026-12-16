@@ -302,24 +302,38 @@ fn run_macos(cmd: Option<&str>, debug: bool, decode_mode: DecodeMode) -> ExitCod
                     }
                     Ok(Some(_)) => {}
                     Ok(None) => {
-                        if let Some(tap) = tap_handle.as_ref() {
-                            let keys = tap.try_recv_all();
-                            if !keys.is_empty()
-                                && let Some(diag) = focus_diag
-                                && !diag.blocked_by_privacy
+                        if let Some(flushed) = debouncer.flush_now(now_ms) {
+                            handle_ax_flush(&flushed, store.as_mut());
+                        }
+                        if let Some(diag) = focus_diag
+                            && !diag.blocked_by_privacy
+                        {
+                            let ctx = AppContext {
+                                app_name: diag.app_name,
+                                bundle_id: diag.bundle_id,
+                                window_title: diag.window_title,
+                            };
+                            if let Some(flushed) = keystroke_buffer.flush_if_app_changed(&ctx, now_ms)
                             {
-                                let ctx = AppContext {
-                                    app_name: diag.app_name,
-                                    bundle_id: diag.bundle_id,
-                                    window_title: diag.window_title,
-                                };
-                                for ev in keys {
-                                    if let Some(flushed) =
-                                        keystroke_buffer.push_key(ctx.clone(), ev.key, ev.timestamp_ms)
-                                    {
+                                handle_fallback_flush(decode_mode, &flushed, store.as_mut());
+                            }
+                            if let Some(tap) = tap_handle.as_ref() {
+                                for ev in tap.try_recv_all() {
+                                    if let Some(flushed) = keystroke_buffer.push_key(
+                                        ctx.clone(),
+                                        ev.key,
+                                        ev.timestamp_ms,
+                                    ) {
                                         handle_fallback_flush(decode_mode, &flushed, store.as_mut());
                                     }
                                 }
+                            }
+                        } else {
+                            if let Some(tap) = tap_handle.as_ref() {
+                                let _ = tap.try_recv_all();
+                            }
+                            if let Some(flushed) = keystroke_buffer.flush_now(now_ms) {
+                                handle_fallback_flush(decode_mode, &flushed, store.as_mut());
                             }
                         }
                     }

@@ -111,6 +111,19 @@ impl KeystrokeTapHandle {
         events
     }
 
+    /// Waits up to `timeout` for at least one keystroke event, then drains any
+    /// immediately queued events. Returns an empty `Vec` on timeout.
+    pub fn recv_batch_timeout(&self, timeout: std::time::Duration) -> Vec<HardwareKeyEvent> {
+        let mut events = Vec::new();
+        if let Ok(first) = self.rx.recv_timeout(timeout) {
+            events.push(first);
+            while let Ok(ev) = self.rx.try_recv() {
+                events.push(ev);
+            }
+        }
+        events
+    }
+
     /// Updates whether `Option` (`Alternate`) key combinations are filtered out.
     pub fn set_ignore_option_shortcuts(&self, ignore: bool) {
         self.ignore_option_shortcuts.store(ignore, Ordering::Release);
