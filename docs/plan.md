@@ -33,7 +33,7 @@
 | [crates/app/ui/index.html](file:///Volumes/T7/draftback/crates/app/ui/index.html) | Spotlight-style quick-search UI + Telex/VNI/Raw toggle + keyboard navigation |
 | [crates/ffi/src/lib.rs](file:///Volumes/T7/draftback/crates/ffi/src/lib.rs) | C-ABI static library (`draftback-ffi`) exposing core + macOS capture engine to native UIs |
 | [apps/macos-swift/Package.swift](file:///Volumes/T7/draftback/apps/macos-swift/Package.swift) | Native macOS app (`Draftback`) linking `libdraftback_ffi.a` (0 WebKit) |
-| [scripts/build-macos-release.sh](file:///Volumes/T7/draftback/scripts/build-macos-release.sh) | Builds signed `Draftback.app`, `Draftback-v<ver>-macos-<arch>.dmg`, and `.sha256` |
+| [scripts/build-macos-release.sh](file:///Volumes/T7/draftback/scripts/build-macos-release.sh) | Builds signed `Draftback.app`, styled `Draftback-v<ver>-macos-<arch>.dmg` (`dmgbuild`), and `.sha256` |
 
 ## Roadmap & Status
 
