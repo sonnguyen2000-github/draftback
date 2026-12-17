@@ -166,7 +166,11 @@ final class UpdateChecker {
         // Use the public releases/latest redirect instead of api.github.com:
         // the unauthenticated API is limited to 60 requests/hour per IP, while
         // the redirect is not rate-limited and resolves to /releases/tag/vX.Y.Z.
-        guard let url = URL(string: "https://github.com/sonnguyen2000-github/draftback/releases/latest") else {
+        var components = URLComponents(string: "https://github.com/sonnguyen2000-github/draftback/releases/latest")
+        components?.queryItems = [
+            URLQueryItem(name: "cb", value: String(Int(Date().timeIntervalSince1970 * 1000))),
+        ]
+        guard let url = components?.url else {
             info.lastError = "Invalid update URL"
             return
         }
@@ -180,19 +184,19 @@ final class UpdateChecker {
                 return
             }
             let finalURL = response.url ?? url
-            let components = finalURL.pathComponents
-            guard let tagIndex = components.firstIndex(of: "tag"), tagIndex + 1 < components.count else {
+            let pathComponents = finalURL.pathComponents
+            guard let tagIndex = pathComponents.firstIndex(of: "tag"), tagIndex + 1 < pathComponents.count else {
                 info.lastError = "Could not determine latest release version"
                 return
             }
-            let tag = components[tagIndex + 1].trimmingCharacters(in: .whitespacesAndNewlines)
+            let tag = pathComponents[tagIndex + 1].trimmingCharacters(in: .whitespacesAndNewlines)
             let version = (tag.hasPrefix("v") || tag.hasPrefix("V")) ? String(tag.dropFirst()) : tag
             guard !version.isEmpty else {
                 info.lastError = "Missing release version"
                 return
             }
             info.latestVersion = version
-            info.releaseURL = finalURL.absoluteString
+            info.releaseURL = "https://github.com/sonnguyen2000-github/draftback/releases/tag/\(tag)"
             info.lastError = nil
         } catch is CancellationError {
             return
