@@ -176,7 +176,7 @@ final class DraftbackModel {
     var settingsHint: String = ""
     var toastMessage: String?
 
-    var currentVersion: String = "0.1.4"
+    var currentVersion: String = "0.1.0"
     var updateAvailable: Bool = false
     var latestVersion: String = ""
     var releaseURL: String = ""

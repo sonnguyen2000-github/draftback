@@ -172,3 +172,7 @@
 
 32. **PayPal QR in Support sheet + README (`v0.1.4`)**
     - *Details*: Support sheet now has a QR switcher: **VietQR (Vietnam)** and **PayPal QR** (offline QR encoding `https://paypal.me/nsonnh`, plus Open PayPal.Me / Copy Link). Generated `docs/assets/paypal-qr.png` (verified decodes to `https://paypal.me/nsonnh`) and added a two-column QR table (PayPal QR + VietQR) in README Support section. Published signed `v0.1.4` + tap cask `0.1.4`.
+
+
+33. **Re-baseline release version to `v0.1.0`**
+    - *Details*: Reset release/tag/tap baseline to `v0.1.0` with the full current feature set (stable signing, PayPal + VietQR/QR switcher, auto-update toggle, silent updater with progress/cleanup, menu-bar Open CTA). Deleted releases/tags `v0.1.1`–`v0.1.4`, rebuilt signed `v0.1.0` DMG, republished GitHub Release `v0.1.0` and updated Homebrew tap cask to `0.1.0`. All source/docs committed and pushed to `main`.
