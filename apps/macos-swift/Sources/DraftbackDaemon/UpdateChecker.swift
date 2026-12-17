@@ -44,13 +44,6 @@ struct UpdateInstallError: Error {
 
 @MainActor
 final class UpdateChecker {
-    private struct GitHubRelease: Decodable {
-        let tag_name: String
-        let html_url: String
-        let draft: Bool?
-        let prerelease: Bool?
-    }
-
     private static let latestVersionKey = "draftback.update.latestVersion"
     private static let releaseURLKey = "draftback.update.releaseURL"
     private static let lastCheckedKey = "draftback.update.lastCheckedAt"
@@ -68,7 +61,7 @@ final class UpdateChecker {
     init() {
         defaults = UserDefaults(suiteName: "com.draftback.app") ?? .standard
         let bundleVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-        let current = (bundleVersion?.isEmpty == false ? bundleVersion! : "0.1.7")
+        let current = (bundleVersion?.isEmpty == false ? bundleVersion! : "0.1.0")
         let cachedVersion = defaults.string(forKey: Self.latestVersionKey)
         let cachedURL = defaults.string(forKey: Self.releaseURLKey)
         let checkedAt = defaults.object(forKey: Self.lastCheckedKey) as? Date
@@ -170,33 +163,36 @@ final class UpdateChecker {
             notify()
         }
 
-        guard let url = URL(string: "https://api.github.com/repos/sonnguyen2000-github/draftback/releases/latest") else {
+        // Use the public releases/latest redirect instead of api.github.com:
+        // the unauthenticated API is limited to 60 requests/hour per IP, while
+        // the redirect is not rate-limited and resolves to /releases/tag/vX.Y.Z.
+        guard let url = URL(string: "https://github.com/sonnguyen2000-github/draftback/releases/latest") else {
             info.lastError = "Invalid update URL"
             return
         }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
-        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue("Draftback-macOS", forHTTPHeaderField: "User-Agent")
 
         do {
-            let (data, response) = try await URLSession.shared.data(for: request)
+            let (_, response) = try await URLSession.shared.data(for: request)
             guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
                 info.lastError = "GitHub returned an unexpected response"
                 return
             }
-            let release = try JSONDecoder().decode(GitHubRelease.self, from: data)
-            guard release.draft != true, release.prerelease != true else {
-                info.lastError = "Latest release is a draft"
+            let finalURL = response.url ?? url
+            let components = finalURL.pathComponents
+            guard let tagIndex = components.firstIndex(of: "tag"), tagIndex + 1 < components.count else {
+                info.lastError = "Could not determine latest release version"
                 return
             }
-            let tag = release.tag_name.trimmingCharacters(in: .whitespacesAndNewlines)
+            let tag = components[tagIndex + 1].trimmingCharacters(in: .whitespacesAndNewlines)
             let version = (tag.hasPrefix("v") || tag.hasPrefix("V")) ? String(tag.dropFirst()) : tag
             guard !version.isEmpty else {
                 info.lastError = "Missing release version"
                 return
             }
             info.latestVersion = version
-            info.releaseURL = release.html_url
+            info.releaseURL = finalURL.absoluteString
             info.lastError = nil
         } catch is CancellationError {
             return
