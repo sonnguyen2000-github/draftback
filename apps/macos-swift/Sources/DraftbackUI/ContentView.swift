@@ -101,7 +101,7 @@ struct ContentView: View {
                 .tint(model.status.paused ? .orange : .blue)
 
                 Button(role: .destructive) {
-                    NSApp.terminate(nil)
+                    model.quitApp()
                 } label: {
                     Label("Quit", systemImage: "power")
                         .labelStyle(.titleAndIcon)
@@ -132,7 +132,7 @@ struct ContentView: View {
             HStack {
                 if model.onboardingStep == 0 {
                     Button("Quit") {
-                        NSApp.terminate(nil)
+                        model.quitApp()
                     }
                     .buttonStyle(.bordered)
                 } else {
@@ -798,7 +798,7 @@ struct ContentView: View {
             HStack(spacing: 8) {
                 Text("draftback")
                     .font(.system(size: 18, weight: .semibold))
-                Text("v0.1.2")
+                Text("v0.1.3")
                     .font(.system(size: 11, weight: .medium))
                     .padding(.horizontal, 8)
                     .padding(.vertical, 2)
@@ -835,7 +835,7 @@ struct ContentView: View {
                 Button("Report a Bug") {
                     let body = """
                     ### Environment
-                    - draftback: v0.1.2 (macOS)
+                    - draftback: v0.1.3 (macOS)
                     - OS: macOS \(ProcessInfo.processInfo.operatingSystemVersionString)
                     """
                     let encodedTitle = "[Bug]: ".addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""

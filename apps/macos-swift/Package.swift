@@ -7,7 +7,8 @@ let package = Package(
         .macOS(.v26)
     ],
     products: [
-        .executable(name: "Draftback", targets: ["Draftback"])
+        .executable(name: "Draftback", targets: ["DraftbackDaemon"]),
+        .executable(name: "DraftbackUI", targets: ["DraftbackUI"]),
     ],
     targets: [
         .systemLibrary(
@@ -15,9 +16,9 @@ let package = Package(
             path: "Sources/CDraftbackFFI"
         ),
         .executableTarget(
-            name: "Draftback",
+            name: "DraftbackDaemon",
             dependencies: ["CDraftbackFFI"],
-            path: "Sources/Draftback",
+            path: "Sources/DraftbackDaemon",
             swiftSettings: [
                 .defaultIsolation(MainActor.self)
             ],
@@ -34,6 +35,18 @@ let package = Package(
                 .linkedFramework("Carbon"),
                 .linkedFramework("SystemConfiguration"),
                 .linkedFramework("CoreFoundation"),
+            ]
+        ),
+        .executableTarget(
+            name: "DraftbackUI",
+            dependencies: [],
+            path: "Sources/DraftbackUI",
+            swiftSettings: [
+                .defaultIsolation(MainActor.self)
+            ],
+            linkerSettings: [
+                .linkedFramework("AppKit"),
+                .linkedFramework("SwiftUI"),
             ]
         ),
     ]

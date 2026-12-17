@@ -1,0 +1,162 @@
+import AppKit
+import SwiftUI
+
+@main
+enum DraftbackUILauncher {
+    static func main() {
+        let app = NSApplication.shared
+        let delegate = UIAppDelegate()
+        app.delegate = delegate
+        app.run()
+    }
+}
+
+final class UIAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    private var model: DraftbackModel!
+    private var window: NSWindow?
+
+    @objc func applicationDidFinishLaunching(_ notification: Notification) {
+        let args = CommandLine.arguments
+        let socketPath = argValue("--socket", in: args) ?? defaultSocketPath()
+        let tabStr = argValue("--tab", in: args) ?? "drafts"
+        let initialTab = AppTab(rawValue: tabStr) ?? .drafts
+
+        NSApp.setActivationPolicy(.accessory)
+        model = DraftbackModel(socketPath: socketPath)
+        setupMainMenu()
+        openWindow(tab: initialTab)
+    }
+
+    @objc func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        true
+    }
+
+    private func argValue(_ flag: String, in args: [String]) -> String? {
+        guard let idx = args.firstIndex(of: flag), idx + 1 < args.count else { return nil }
+        return args[idx + 1]
+    }
+
+    private func defaultSocketPath() -> String {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/com.draftback.draftback/ipc.sock")
+            .path
+    }
+
+    private func setupMainMenu() {
+        let mainMenu = NSMenu()
+
+        let appMenuItem = NSMenuItem()
+        mainMenu.addItem(appMenuItem)
+        let appMenu = NSMenu(title: "draftback")
+
+        let aboutItem = NSMenuItem(
+            title: "About draftback",
+            action: #selector(menuOpenAbout),
+            keyEquivalent: ""
+        )
+        aboutItem.target = self
+        appMenu.addItem(aboutItem)
+        appMenu.addItem(.separator())
+
+        let settingsItem = NSMenuItem(
+            title: "Settings…",
+            action: #selector(menuOpenSettings),
+            keyEquivalent: ","
+        )
+        settingsItem.target = self
+        appMenu.addItem(settingsItem)
+        appMenu.addItem(.separator())
+
+        let closeItem = NSMenuItem(
+            title: "Close Window",
+            action: #selector(menuCloseWindow),
+            keyEquivalent: "w"
+        )
+        closeItem.target = self
+        appMenu.addItem(closeItem)
+        appMenu.addItem(.separator())
+
+        let quitItem = NSMenuItem(
+            title: "Quit draftback",
+            action: #selector(menuQuitAll),
+            keyEquivalent: "q"
+        )
+        quitItem.target = self
+        appMenu.addItem(quitItem)
+        appMenuItem.submenu = appMenu
+
+        let editMenuItem = NSMenuItem()
+        mainMenu.addItem(editMenuItem)
+        let editMenu = NSMenu(title: "Edit")
+        editMenu.addItem(NSMenuItem(title: "Undo", action: Selector(("undo:")), keyEquivalent: "z"))
+        editMenu.addItem(NSMenuItem(title: "Redo", action: Selector(("redo:")), keyEquivalent: "Z"))
+        editMenu.addItem(.separator())
+        editMenu.addItem(NSMenuItem(title: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x"))
+        editMenu.addItem(NSMenuItem(title: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c"))
+        editMenu.addItem(NSMenuItem(title: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v"))
+        editMenu.addItem(NSMenuItem(title: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"))
+        editMenuItem.submenu = editMenu
+
+        NSApp.mainMenu = mainMenu
+    }
+
+    @objc private func menuOpenSettings() {
+        model.activeTab = .settings
+    }
+
+    @objc private func menuOpenAbout() {
+        model.activeTab = .about
+    }
+
+    @objc private func menuCloseWindow() {
+        closeWindow()
+    }
+
+    @objc private func menuQuitAll() {
+        model.quitApp()
+    }
+
+    private func openWindow(tab: AppTab) {
+        model.activeTab = tab
+        let rootView = ContentView(model: model, onClose: { [weak self] in
+            self?.closeWindow()
+        })
+        let hosting = NSHostingController(rootView: rootView)
+        hosting.sizingOptions = []
+
+        let win = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 780, height: 580),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        win.title = "draftback"
+        win.toolbarStyle = .unified
+        win.titleVisibility = .hidden
+        win.titlebarAppearsTransparent = false
+        win.isReleasedWhenClosed = false
+        win.level = .normal
+        win.minSize = NSSize(width: 720, height: 540)
+        win.contentViewController = hosting
+        win.setContentSize(NSSize(width: 780, height: 580))
+        win.center()
+        win.layoutIfNeeded()
+        win.delegate = self
+        window = win
+
+        win.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        model.setWindowVisible(true)
+    }
+
+    func closeWindow() {
+        model.setWindowVisible(false)
+        window?.close()
+        NSApp.terminate(nil)
+    }
+
+    @objc func windowWillClose(_ notification: Notification) {
+        model.setWindowVisible(false)
+        NSApp.terminate(nil)
+    }
+}

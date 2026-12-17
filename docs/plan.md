@@ -32,7 +32,7 @@
 | [crates/app/src/main.rs](file:///Volumes/T7/draftback/crates/app/src/main.rs) | Menu bar tray, `Cmd+Shift+D` hotkey, background capture daemon, IPC commands |
 | [crates/app/ui/index.html](file:///Volumes/T7/draftback/crates/app/ui/index.html) | Spotlight-style quick-search UI + Telex/VNI/Raw toggle + keyboard navigation |
 | [crates/ffi/src/lib.rs](file:///Volumes/T7/draftback/crates/ffi/src/lib.rs) | C-ABI static library (`draftback-ffi`) exposing core + macOS capture engine to native UIs |
-| [apps/macos-swift/Package.swift](file:///Volumes/T7/draftback/apps/macos-swift/Package.swift) | Native macOS app (`Draftback`) linking `libdraftback_ffi.a` (0 WebKit) |
+| [apps/macos-swift/Package.swift](file:///Volumes/T7/draftback/apps/macos-swift/Package.swift) | 2-process native macOS app: `Draftback` AppKit daemon (`DraftbackDaemon`, linking `libdraftback_ffi.a`, 0 SwiftUI) + on-demand `Contents/Helpers/DraftbackUI` SwiftUI helper over `ipc.sock` |
 | [scripts/build-macos-release.sh](file:///Volumes/T7/draftback/scripts/build-macos-release.sh) | Builds signed `Draftback.app`, styled `Draftback-v<ver>-macos-<arch>.dmg` (`dmgbuild`), and `.sha256` |
 
 ## Roadmap & Status
@@ -53,7 +53,7 @@
   - Configurable `StorageSettings` (`ttl_hours`, `max_disk_mb`, `max_ram_cache_mb`, `ignore_option_shortcuts`, `show_advanced`, `show_dock_icon` toggling `ActivationPolicy::Regular`/`Accessory`, `theme` persisted in `settings.json`), calm Light/Dark themes, single topbar `Quit` button (`quit_app`), `BoundedIconCache`, SQLite `PRAGMA cache_size`, and instant-apply auto-save Settings (`Prune Now`, `Clear All`).
 
 - [x] **Native macOS App (`apps/macos-swift` + `crates/ffi`)**:
-  - `draftback-ffi` (`staticlib` C ABI) + `Draftback` (Swift 6 + SwiftUI + AppKit) sharing `draftback-core` and `draftback-macos` with **0 WebKit processes** (`~44 MB` closed-window footprint, `128x128@2x.png` icon).
+  - **2-process architecture**: lightweight `Draftback` AppKit daemon (`Sources/DraftbackDaemon/`, linking `libdraftback_ffi.a`, 0 SwiftUI, **`15–17 MB`** idle footprint, **0.0% CPU**, **0 wakeups**) + on-demand `Contents/Helpers/DraftbackUI` SwiftUI helper (`Sources/DraftbackUI/`, communicating over `0600` Unix domain socket `ipc.sock`, exiting completely on `Cmd+W`/close).
   - macOS Tahoe (`.macOS(.v26)`) native Liquid Glass `.toolbar` (`[Drafts | Settings | About]`, prominent `Pause`/`Quit` pills), 3-step first-launch **Onboarding** (`Welcome` -> `Encrypted Vault / Keychain` -> `Permissions & Open at login`, deferring `draftback_engine_new()` until user confirmation), `[Auto | Raw]` Drafts toggle, right-side menu bar `NSStatusItem`, `Cmd+W`/`Cmd+Q`/Minimize support, live macOS input-source auto-detect (`XKey`/`Telex`/`VNI`/`Korean`/`Japanese`/`Raw`), and **Open at login** (`SMAppService.mainApp` + LaunchAgent plist fallback).
 
 - **Per-app capture policy for code editors/IDEs**: allow configuring IDEs (VS Code, Cursor, Sublime, JetBrains) as `ignore` or `delta-only` (since they have hot-exit/Git), while keeping full snapshots for Browser/Chat/Notes.

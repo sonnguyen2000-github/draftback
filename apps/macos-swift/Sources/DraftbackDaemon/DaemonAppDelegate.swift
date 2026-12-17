@@ -1,66 +1,85 @@
 import AppKit
 import Carbon
+import Foundation
 import ServiceManagement
-import SwiftUI
 
 @main
-enum DraftbackLauncher {
+enum DraftbackDaemonLauncher {
     static func main() {
         let app = NSApplication.shared
-        let delegate = AppDelegate()
+        let delegate = DaemonAppDelegate()
         app.delegate = delegate
         app.run()
     }
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
-    private var model: DraftbackModel!
+final class DaemonAppDelegate: NSObject, NSApplicationDelegate {
+    private var controller: DaemonController!
+    private var ipcServer: IPCServer?
     private var statusItem: NSStatusItem!
     private var pauseMenuItem: NSMenuItem!
     private var trayMenu: NSMenu!
-    private var window: NSWindow?
+    private var uiProcess: Process?
+    private var uiTab: String = "drafts"
     private var hotKeyRef: EventHotKeyRef?
     private var eventHandlerRef: EventHandlerRef?
+
+    private var socketPath: String {
+        let appSupport = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/com.draftback.draftback")
+        return appSupport.appendingPathComponent("ipc.sock").path
+    }
 
     @objc func applicationDidFinishLaunching(_ notification: Notification) {
         if handleDMGLifecycle() {
             return
         }
 
-        model = DraftbackModel()
-        model.onStatusChange = { [weak self] paused in
+        controller = DaemonController()
+        controller.onStatusChange = { [weak self] paused in
             self?.syncTrayStatus(paused: paused)
         }
-        model.onDockPolicyChange = { [weak self] showDock in
+        controller.onDockPolicyChange = { [weak self] showDock in
             self?.applyDockPolicy(showDock: showDock)
         }
-        model.onOpenAtLoginChange = { [weak self] enabled in
+        controller.onOpenAtLoginChange = { [weak self] enabled in
             self?.applyOpenAtLogin(enabled: enabled)
         }
-        model.onEngineStarted = { [weak self] in
-            guard let self else { return }
-            self.applyDockPolicy(showDock: self.model.settings.show_dock_icon)
-            self.syncTrayStatus(paused: self.model.status.paused)
-            self.model.setInputSource(self.currentCarbonInputSourceID())
+        controller.onOpenUI = { [weak self] tab in
+            self?.openUI(tab: tab)
+        }
+        controller.onTerminateUI = { [weak self] in
+            self?.closeUI()
+        }
+        controller.onQuitApp = { [weak self] in
+            self?.closeUI()
+            NSApp.terminate(nil)
         }
 
-        if let iconURL = resolveProjectAsset("128x128@2x.png"),
-           let appIcon = NSImage(contentsOf: iconURL) {
-            NSApp.applicationIconImage = appIcon
+        let server = IPCServer(socketPath: socketPath) { [weak self] reqData in
+            guard let self else { return Data("{\"ok\":false}".utf8) }
+            return self.controller.handleIPC(reqData)
         }
-        applyDockPolicy(showDock: model.needsOnboarding ? true : model.settings.show_dock_icon)
+        do {
+            try server.start()
+            ipcServer = server
+        } catch {
+            NSLog("draftback: failed to start IPC server: \(error)")
+        }
 
-        setupMainMenu()
+        applyDockPolicy(showDock: controller.needsOnboarding ? true : controller.currentShowDockIcon)
         setupTray()
+        syncTrayStatus(paused: controller.currentPaused)
         setupInputSourceObserver()
         registerGlobalShortcut()
-        if model.needsOnboarding || CommandLine.arguments.contains("--open") {
-            openWindow(tab: .drafts)
+
+        if controller.needsOnboarding || CommandLine.arguments.contains("--open") {
+            openUI(tab: "drafts")
         }
     }
 
     @objc func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        openWindow(tab: .drafts)
+        openUI(tab: "drafts")
         return true
     }
 
@@ -69,6 +88,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc func applicationWillTerminate(_ notification: Notification) {
+        closeUI()
+        ipcServer?.stop()
         if let hotKeyRef {
             UnregisterEventHotKey(hotKeyRef)
         }
@@ -80,18 +101,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func applyDockPolicy(showDock: Bool) {
         let target: NSApplication.ActivationPolicy = showDock ? .regular : .accessory
         guard NSApp.activationPolicy() != target else { return }
-        let wasVisible = window?.isVisible == true
         NSApp.setActivationPolicy(target)
         if showDock,
-           let iconURL = resolveProjectAsset("128x128@2x.png"),
+           let iconURL = resolveAsset("128x128@2x.png"),
            let appIcon = NSImage(contentsOf: iconURL) {
             NSApp.applicationIconImage = appIcon
-        }
-        if wasVisible {
-            DispatchQueue.main.async { [weak self] in
-                self?.window?.makeKeyAndOrderFront(nil)
-                NSApp.activate(ignoringOtherApps: true)
-            }
         }
     }
 
@@ -139,64 +153,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 try? fm.removeItem(at: plistURL)
             }
         }
-    }
-
-    private func setupMainMenu() {
-        let mainMenu = NSMenu()
-
-        let appMenuItem = NSMenuItem()
-        mainMenu.addItem(appMenuItem)
-        let appMenu = NSMenu(title: "draftback")
-
-        let aboutItem = NSMenuItem(
-            title: "About draftback",
-            action: #selector(menuOpenAbout),
-            keyEquivalent: ""
-        )
-        aboutItem.target = self
-        appMenu.addItem(aboutItem)
-        appMenu.addItem(.separator())
-
-        let settingsItem = NSMenuItem(
-            title: "Settings…",
-            action: #selector(menuOpenSettings),
-            keyEquivalent: ","
-        )
-        settingsItem.target = self
-        appMenu.addItem(settingsItem)
-        appMenu.addItem(.separator())
-
-        let closeItem = NSMenuItem(
-            title: "Close Window",
-            action: #selector(menuCloseWindow),
-            keyEquivalent: "w"
-        )
-        closeItem.target = self
-        appMenu.addItem(closeItem)
-        appMenu.addItem(.separator())
-
-        let quitItem = NSMenuItem(
-            title: "Quit draftback",
-            action: #selector(NSApplication.terminate(_:)),
-            keyEquivalent: "q"
-        )
-        appMenu.addItem(quitItem)
-        appMenuItem.submenu = appMenu
-
-        let editMenuItem = NSMenuItem()
-        mainMenu.addItem(editMenuItem)
-        let editMenu = NSMenu(title: "Edit")
-        editMenu.addItem(NSMenuItem(title: "Undo", action: Selector(("undo:")), keyEquivalent: "z"))
-        let redoItem = NSMenuItem(title: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
-        editMenu.addItem(redoItem)
-        editMenu.addItem(.separator())
-        editMenu.addItem(NSMenuItem(title: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x"))
-        editMenu.addItem(NSMenuItem(title: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c"))
-        editMenu.addItem(NSMenuItem(title: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v"))
-        editMenu.addItem(NSMenuItem(title: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"))
-        editMenuItem.submenu = editMenu
-
-        NSApp.mainMenu = mainMenu
     }
 
     private func setupTray() {
@@ -252,19 +208,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         menu.addItem(aboutItem)
         menu.addItem(quitItem)
         trayMenu = menu
-
-        syncTrayStatus(paused: model.status.paused)
     }
 
     private func trayPauseLabel(paused: Bool) -> String {
-        paused ? "🟡 Paused — Resume Capture" : "🟢 Active — Pause Capture"
+        paused ? "● Paused — Resume Capture" : "● Active — Pause Capture"
     }
 
     private func syncTrayStatus(paused: Bool) {
         pauseMenuItem?.title = trayPauseLabel(paused: paused)
         if let button = statusItem?.button {
             let iconName = paused ? "tray-paused.png" : "tray-active.png"
-            if let url = resolveProjectAsset(iconName), let img = NSImage(contentsOf: url) {
+            if let url = resolveAsset(iconName), let img = NSImage(contentsOf: url) {
                 img.isTemplate = true
                 img.size = NSSize(width: 18, height: 18)
                 button.image = img
@@ -283,7 +237,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @objc private func handleTrayClick(_ sender: NSStatusBarButton) {
         guard let event = NSApp.currentEvent else {
-            toggleWindow()
+            toggleUI()
             return
         }
         if event.type == .rightMouseUp || event.modifierFlags.contains(.control) {
@@ -291,92 +245,100 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             statusItem.button?.performClick(nil)
             statusItem.menu = nil
         } else {
-            toggleWindow()
+            toggleUI()
         }
     }
 
     @objc private func menuOpenSearch() {
-        openWindow(tab: .drafts)
+        openUI(tab: "drafts")
     }
 
     @objc private func menuTogglePause() {
-        model.togglePause()
+        controller.togglePause()
     }
 
     @objc private func menuOpenSettings() {
-        openWindow(tab: .settings)
+        openUI(tab: "settings")
     }
 
     @objc private func menuOpenAbout() {
-        openWindow(tab: .about)
-    }
-
-    @objc private func menuCloseWindow() {
-        closeWindow()
+        openUI(tab: "about")
     }
 
     @objc private func menuQuit() {
+        closeUI()
         NSApp.terminate(nil)
     }
 
-    private func toggleWindow() {
-        if let window, window.isVisible {
-            closeWindow()
+    private func toggleUI() {
+        if let proc = uiProcess, proc.isRunning {
+            closeUI()
         } else {
-            openWindow(tab: .drafts)
+            openUI(tab: "drafts")
         }
     }
 
-    func openWindow(tab: AppTab) {
-        model.activeTab = tab
-        if let window {
-            window.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
-            model.setWindowVisible(true)
+    private func resolveUIBinaryURL() -> URL? {
+        let fm = FileManager.default
+        if Bundle.main.bundlePath.hasSuffix(".app") {
+            let helper = Bundle.main.bundleURL
+                .appendingPathComponent("Contents/Helpers/DraftbackUI")
+            if fm.isExecutableFile(atPath: helper.path) {
+                return helper
+            }
+        }
+        if let execURL = Bundle.main.executableURL {
+            let sibling = execURL.deletingLastPathComponent().appendingPathComponent("DraftbackUI")
+            if fm.isExecutableFile(atPath: sibling.path) {
+                return sibling
+            }
+        }
+        return nil
+    }
+
+    private func openUI(tab: String) {
+        if let proc = uiProcess, proc.isRunning {
+            if uiTab == tab {
+                if let running = NSRunningApplication(processIdentifier: proc.processIdentifier) {
+                    running.activate(options: [.activateAllWindows])
+                    return
+                }
+            }
+            closeUI()
+        }
+
+        guard let helperURL = resolveUIBinaryURL() else {
+            NSLog("draftback: DraftbackUI helper binary not found")
             return
         }
 
-        let rootView = ContentView(model: model, onClose: { [weak self] in
-            self?.closeWindow()
-        })
-        let hosting = NSHostingController(rootView: rootView)
-        hosting.sizingOptions = []
-        let win = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 780, height: 580),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
-            backing: .buffered,
-            defer: false
-        )
-        win.title = "draftback"
-        win.toolbarStyle = .unified
-        win.titleVisibility = .hidden
-        win.titlebarAppearsTransparent = false
-        win.isReleasedWhenClosed = false
-        win.level = .normal
-        win.minSize = NSSize(width: 720, height: 540)
-        win.contentViewController = hosting
-        win.setContentSize(NSSize(width: 780, height: 580))
-        win.center()
-        win.layoutIfNeeded()
-        win.delegate = self
-        window = win
-
-        win.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
-        model.setWindowVisible(true)
+        uiTab = tab
+        let proc = Process()
+        proc.executableURL = helperURL
+        proc.arguments = ["--socket", socketPath, "--tab", tab]
+        proc.terminationHandler = { [weak self] terminated in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if self.uiProcess === terminated {
+                    self.uiProcess = nil
+                }
+                self.controller.trimMemory()
+            }
+        }
+        do {
+            try proc.run()
+            uiProcess = proc
+        } catch {
+            NSLog("draftback: failed to launch DraftbackUI: \(error)")
+        }
     }
 
-    func closeWindow() {
-        model.setWindowVisible(false)
-        window?.contentViewController = nil
-        window?.close()
-        window = nil
-    }
-
-    @objc func windowWillClose(_ notification: Notification) {
-        model.setWindowVisible(false)
-        window?.contentViewController = nil
-        window = nil
+    private func closeUI() {
+        if let proc = uiProcess, proc.isRunning {
+            proc.terminate()
+        }
+        uiProcess = nil
+        controller?.trimMemory()
     }
 
     private func currentCarbonInputSourceID() -> String? {
@@ -389,7 +351,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func setupInputSourceObserver() {
-        model.setInputSource(currentCarbonInputSourceID())
+        controller.setInputSource(currentCarbonInputSourceID())
         DistributedNotificationCenter.default().addObserver(
             forName: NSNotification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String),
             object: nil,
@@ -397,7 +359,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                self.model.setInputSource(self.currentCarbonInputSourceID())
+                self.controller.setInputSource(self.currentCarbonInputSourceID())
             }
         }
     }
@@ -412,9 +374,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             GetApplicationEventTarget(),
             { _, _, userData -> OSStatus in
                 guard let userData else { return noErr }
-                let delegate = Unmanaged<AppDelegate>.fromOpaque(userData).takeUnretainedValue()
+                let delegate = Unmanaged<DaemonAppDelegate>.fromOpaque(userData).takeUnretainedValue()
                 Task { @MainActor in
-                    delegate.toggleWindow()
+                    delegate.toggleUI()
                 }
                 return noErr
             },
@@ -435,8 +397,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         )
     }
 
-    /// Prompts to move to `/Applications` if launched from a mounted DMG,
-    /// or auto-ejects any mounted `Draftback` DMG once launched from `/Applications`.
     private func handleDMGLifecycle() -> Bool {
         let bundlePath = Bundle.main.bundlePath
         guard bundlePath.hasSuffix(".app") else { return false }
@@ -502,5 +462,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 }
             }
         }
+    }
+
+    private func resolveAsset(_ name: String) -> URL? {
+        let fm = FileManager.default
+        let candidates = [
+            Bundle.main.resourceURL?.appendingPathComponent(name),
+            URL(fileURLWithPath: fm.currentDirectoryPath).appendingPathComponent("../../crates/app/icons/\(name)"),
+            URL(fileURLWithPath: fm.currentDirectoryPath).appendingPathComponent("crates/app/icons/\(name)"),
+            URL(fileURLWithPath: "/Volumes/T7/draftback/crates/app/icons/\(name)"),
+        ]
+        for url in candidates.compactMap({ $0 }) {
+            if fm.fileExists(atPath: url.path) {
+                return url
+            }
+        }
+        return nil
     }
 }

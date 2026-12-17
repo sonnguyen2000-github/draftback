@@ -21,20 +21,57 @@ echo "==> Building Draftback (Swift release)..."
 (cd "$ROOT_DIR/apps/macos-swift" && swift build -c release)
 
 BIN_PATH="$ROOT_DIR/apps/macos-swift/.build/release/Draftback"
-if [[ ! -x "$BIN_PATH" ]]; then
-    echo "error: release binary not found at $BIN_PATH" >&2
+UI_BIN_PATH="$ROOT_DIR/apps/macos-swift/.build/release/DraftbackUI"
+if [[ ! -x "$BIN_PATH" || ! -x "$UI_BIN_PATH" ]]; then
+    echo "error: release binaries not found at $BIN_PATH / $UI_BIN_PATH" >&2
     exit 1
 fi
 
 echo "==> Assembling $APP_BUNDLE..."
 rm -rf "$APP_BUNDLE" "$DMG_PATH" "${DMG_PATH}.sha256" "$BG_PNG"
-mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
+mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Helpers" "$APP_BUNDLE/Contents/Resources"
 
 cp "$BIN_PATH" "$APP_BUNDLE/Contents/MacOS/Draftback"
-cp "$ROOT_DIR/crates/app/icons/icon.icns" "$APP_BUNDLE/Contents/Resources/icon.icns"
+cp "$UI_BIN_PATH" "$APP_BUNDLE/Contents/Helpers/DraftbackUI"
+cp "$ROOT_DIR/crates/app/icons/icon.icns" "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
 cp "$ROOT_DIR/crates/app/icons/128x128@2x.png" "$APP_BUNDLE/Contents/Resources/128x128@2x.png"
 cp "$ROOT_DIR/crates/app/icons/tray-active.png" "$APP_BUNDLE/Contents/Resources/tray-active.png"
 cp "$ROOT_DIR/crates/app/icons/tray-paused.png" "$APP_BUNDLE/Contents/Resources/tray-paused.png"
+
+XCASSETS_DIR="$DIST_DIR/.Assets.xcassets"
+ICONSET_DIR="$XCASSETS_DIR/AppIcon.appiconset"
+TMP_ICONSET="$DIST_DIR/.tmp.iconset"
+rm -rf "$XCASSETS_DIR" "$TMP_ICONSET" "$DIST_DIR/.icon-info.plist"
+mkdir -p "$XCASSETS_DIR"
+iconutil -c iconset "$ROOT_DIR/crates/app/icons/icon.icns" -o "$TMP_ICONSET"
+mv "$TMP_ICONSET" "$ICONSET_DIR"
+cat > "$XCASSETS_DIR/Contents.json" <<'JSON'
+{ "info": { "author": "xcode", "version": 1 } }
+JSON
+cat > "$ICONSET_DIR/Contents.json" <<'JSON'
+{
+  "images": [
+    { "filename": "icon_16x16.png", "idiom": "mac", "scale": "1x", "size": "16x16" },
+    { "filename": "icon_16x16@2x.png", "idiom": "mac", "scale": "2x", "size": "16x16" },
+    { "filename": "icon_32x32.png", "idiom": "mac", "scale": "1x", "size": "32x32" },
+    { "filename": "icon_32x32@2x.png", "idiom": "mac", "scale": "2x", "size": "32x32" },
+    { "filename": "icon_128x128.png", "idiom": "mac", "scale": "1x", "size": "128x128" },
+    { "filename": "icon_128x128@2x.png", "idiom": "mac", "scale": "2x", "size": "128x128" },
+    { "filename": "icon_256x256.png", "idiom": "mac", "scale": "1x", "size": "256x256" },
+    { "filename": "icon_256x256@2x.png", "idiom": "mac", "scale": "2x", "size": "256x256" },
+    { "filename": "icon_512x512.png", "idiom": "mac", "scale": "1x", "size": "512x512" },
+    { "filename": "icon_512x512@2x.png", "idiom": "mac", "scale": "2x", "size": "512x512" }
+  ],
+  "info": { "author": "xcode", "version": 1 }
+}
+JSON
+xcrun actool "$XCASSETS_DIR" \
+    --compile "$APP_BUNDLE/Contents/Resources" \
+    --platform macosx \
+    --minimum-deployment-target 14.0 \
+    --app-icon AppIcon \
+    --output-partial-info-plist "$DIST_DIR/.icon-info.plist" >/dev/null
+rm -rf "$XCASSETS_DIR" "$DIST_DIR/.icon-info.plist"
 
 cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -56,7 +93,9 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleIconFile</key>
-    <string>icon</string>
+    <string>AppIcon</string>
+    <key>CFBundleIconName</key>
+    <string>AppIcon</string>
     <key>LSMinimumSystemVersion</key>
     <string>26.0</string>
     <key>NSHighResolutionCapable</key>

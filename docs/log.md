@@ -96,3 +96,10 @@
     - *Profile (macOS `Draftback` v0.1.2 release)*:
       - Background idle (before opening UI): **19–20 MB** footprint (**12 MB** `Malloc Small`), **0.0% CPU**, **0 `IDLEW`**, **0.0 `POWER`**, **144 KB** GPU (`IOAccelerator` + `CoreAnimation`), **0 B** `drafts.db-wal` (**36 KB** `drafts.db`).
       - After closing UI window: **44 MB** footprint (AppKit/SwiftUI runtime pages), **0.0% CPU**, **0 `IDLEW`**, **0.0 `POWER`**, **6 threads**, **0 B** `drafts.db-wal`.
+
+18. **2-Process Architecture (`Draftback` AppKit daemon + on-demand `DraftbackUI` SwiftUI helper) & `Assets.car` icon (`v0.1.3`)**
+    - *Details*: Split `apps/macos-swift` into `DraftbackDaemon` (`IPCServer`, `DaemonController`, `DaemonAppDelegate` — no SwiftUI) and `DraftbackUI` (`Contents/Helpers/DraftbackUI` — `IPCClient`, socket-backed `DraftbackModel`, `ContentView`, `UIAppDelegate`) communicating via `~/Library/Application Support/com.draftback.draftback/ipc.sock` (`0600`). Closing the UI window (`Cmd+W` / red button / `Esc`) terminates `DraftbackUI` completely. Compiled `Assets.car` + `AppIcon.icns` via `iconutil` + `xcrun actool` with `CFBundleIconName = AppIcon` in [build-macos-release.sh](file:///Volumes/T7/draftback/scripts/build-macos-release.sh) so macOS Tahoe Control Center / Privacy Indicator renders the app icon.
+    - *Benchmark (Release build)*:
+      - Daemon idle (before UI): **17 MB** footprint, **0.0% CPU**, **0 `IDLEW`**, **0.0 `POWER`**.
+      - Open UI: **16 MB** (`Draftback` daemon) + **35 MB** (`DraftbackUI` helper), `Encrypted DB: ready`.
+      - After closing UI: **`DraftbackUI` = 0 processes**, `Draftback` daemon drops to **15 MB** footprint (`Malloc Small 9.5 MB`, **66% RAM reduction** vs 44 MB single-process), **0.0% CPU**, **0 `IDLEW`**, **0.0 `POWER`**, **7 threads**, **0 B** `drafts.db-wal`.
