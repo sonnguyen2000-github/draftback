@@ -68,7 +68,7 @@ final class UpdateChecker {
     init() {
         defaults = UserDefaults(suiteName: "com.draftback.app") ?? .standard
         let bundleVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-        let current = (bundleVersion?.isEmpty == false ? bundleVersion! : "0.1.6")
+        let current = (bundleVersion?.isEmpty == false ? bundleVersion! : "0.1.7")
         let cachedVersion = defaults.string(forKey: Self.latestVersionKey)
         let cachedURL = defaults.string(forKey: Self.releaseURLKey)
         let checkedAt = defaults.object(forKey: Self.lastCheckedKey) as? Date
@@ -555,10 +555,19 @@ nonisolated final class UpdateInstallTools {
         ]
 
         onStage("Updating Homebrew metadata…", 0.08)
-        // Unrelated broken/untrusted taps can make `brew update` exit non-zero
-        // even after updating our tap, so don't abort here; verify the final
-        // installed version after upgrade instead.
-        let update = run(brewPath, ["update", "--quiet"], environment: env)
+        // Unrelated broken/untrusted taps can make global `brew update` abort
+        // before refreshing our tap, so update only our tap repository first.
+        let prefix = URL(fileURLWithPath: brewPath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .path
+        let tapPath = "\(prefix)/Library/Taps/sonnguyen2000-github/homebrew-tap"
+        var update = RunResult(status: 0, output: "")
+        if FileManager.default.fileExists(atPath: tapPath) {
+            update = run(brewPath, ["update-reset", tapPath], environment: env)
+        } else {
+            update = run(brewPath, ["update", "--quiet"], environment: env)
+        }
 
         onStage("Downloading via Homebrew…", 0.25)
         let onLine: @Sendable (String) -> Void = { line in
