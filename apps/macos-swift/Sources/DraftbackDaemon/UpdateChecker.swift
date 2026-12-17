@@ -68,7 +68,7 @@ final class UpdateChecker {
     init() {
         defaults = UserDefaults(suiteName: "com.draftback.app") ?? .standard
         let bundleVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-        let current = (bundleVersion?.isEmpty == false ? bundleVersion! : "0.1.5")
+        let current = (bundleVersion?.isEmpty == false ? bundleVersion! : "0.1.6")
         let cachedVersion = defaults.string(forKey: Self.latestVersionKey)
         let cachedURL = defaults.string(forKey: Self.releaseURLKey)
         let checkedAt = defaults.object(forKey: Self.lastCheckedKey) as? Date
@@ -133,9 +133,15 @@ final class UpdateChecker {
                     self?.setInstallStage(stage, progress: progress)
                 }
             }
+            let targetAppPath = Bundle.main.bundlePath
             installTask = Task { [weak self] in
                 let error = await Task.detached {
-                    UpdateInstallTools.runBrewUpgrade(brewPath: brewPath, onStage: onStage)
+                    UpdateInstallTools.runBrewUpgrade(
+                        brewPath: brewPath,
+                        expectedVersion: latest,
+                        targetAppPath: targetAppPath,
+                        onStage: onStage
+                    )
                 }.value
                 self?.finishInstall(error: error)
             }
@@ -537,6 +543,8 @@ nonisolated final class UpdateInstallTools {
 
     static func runBrewUpgrade(
         brewPath: String,
+        expectedVersion: String,
+        targetAppPath: String,
         onStage: @escaping @Sendable (String, Double) -> Void
     ) -> String? {
         let env = [
@@ -547,10 +555,10 @@ nonisolated final class UpdateInstallTools {
         ]
 
         onStage("Updating Homebrew metadata…", 0.08)
+        // Unrelated broken/untrusted taps can make `brew update` exit non-zero
+        // even after updating our tap, so don't abort here; verify the final
+        // installed version after upgrade instead.
         let update = run(brewPath, ["update", "--quiet"], environment: env)
-        if !update.ok {
-            return "Homebrew update failed: \(tail(update.output))"
-        }
 
         onStage("Downloading via Homebrew…", 0.25)
         let onLine: @Sendable (String) -> Void = { line in
@@ -574,7 +582,18 @@ nonisolated final class UpdateInstallTools {
             onLine: onLine
         )
         if !upgrade.ok {
-            return "Homebrew upgrade failed: \(tail(upgrade.output))"
+            let detail = tail(upgrade.output.isEmpty ? update.output : upgrade.output)
+            return "Homebrew upgrade failed: \(detail)"
+        }
+
+        let versionRes = run("/usr/libexec/PlistBuddy", [
+            "-c", "Print :CFBundleShortVersionString", "\(targetAppPath)/Contents/Info.plist",
+        ])
+        let installedVersion = versionRes.output.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard versionRes.ok, installedVersion == expectedVersion else {
+            let detail = tail(update.output)
+            let hint = detail.isEmpty ? "" : " (\(detail))"
+            return "Homebrew did not upgrade to v\(expectedVersion) (found v\(installedVersion.isEmpty ? "?" : installedVersion))\(hint)"
         }
 
         onStage("Cleaning up downloaded files…", 0.96)
