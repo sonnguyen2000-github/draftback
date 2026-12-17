@@ -179,6 +179,7 @@ final class DaemonAppDelegate: NSObject, NSApplicationDelegate {
             action: #selector(menuTogglePause),
             keyEquivalent: ""
         )
+        pauseMenuItem.attributedTitle = trayPauseAttributedTitle(paused: false)
         pauseMenuItem.target = self
 
         let settingsItem = NSMenuItem(
@@ -214,8 +215,21 @@ final class DaemonAppDelegate: NSObject, NSApplicationDelegate {
         paused ? "● Paused — Resume Capture" : "● Active — Pause Capture"
     }
 
+    private func trayPauseAttributedTitle(paused: Bool) -> NSAttributedString {
+        let font = NSFont.menuFont(ofSize: 0)
+        let dotColor: NSColor = paused ? .systemYellow : .systemGreen
+        let text = paused ? " Paused — Resume Capture" : " Active — Pause Capture"
+        let result = NSMutableAttributedString(
+            string: "●",
+            attributes: [.foregroundColor: dotColor, .font: font]
+        )
+        result.append(NSAttributedString(string: text, attributes: [.font: font]))
+        return result
+    }
+
     private func syncTrayStatus(paused: Bool) {
         pauseMenuItem?.title = trayPauseLabel(paused: paused)
+        pauseMenuItem?.attributedTitle = trayPauseAttributedTitle(paused: paused)
         if let button = statusItem?.button {
             let iconName = paused ? "tray-paused.png" : "tray-active.png"
             if let url = resolveAsset(iconName), let img = NSImage(contentsOf: url) {
