@@ -467,8 +467,9 @@ pub fn is_text_input_role(role: Option<&str>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        app_icon_png_bytes, is_code_editor, is_secure_role, is_terminal_app, is_terminal_element,
-        is_text_input_role, needs_manual_accessibility, prefers_keystroke_fallback,
+        app_icon_png_bytes, is_code_editor, is_secure_role, is_self_app, is_terminal_app,
+        is_terminal_element, is_text_input_role, needs_manual_accessibility,
+        prefers_keystroke_fallback,
     };
 
     #[test]
