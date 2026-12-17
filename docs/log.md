@@ -3,9 +3,9 @@
 ## Latest Verification
 
 - **Build**: `cargo check --workspace` — passed (**0 warnings**).
-- **Unit tests**: `cargo test --workspace` — passed (**47/47**):
+- **Unit tests**: `cargo test --workspace` — passed (**48/48**):
   - `draftback-core`: **31/31** (`PrivacyConfig` rules, `DraftDebouncer` baseline-on-focus / debounce / context-switch / dynamic-title merge / clear-on-submit flush / 64 KiB cap / empty text, `decode_vietnamese` & `decode_fallback` Auto/Raw/Telex/VNI/Korean2Set/JapaneseRomaji, `resolve_decode_mode_for_input_source` incl. `XKey`/`GoTiengViet`/`VNKey`, `KeystrokeBuffer` dynamic-title merge / `flush_if_app_changed` / cross-flush leading `Backspace`, `rescue_fast_submit_keys`, and `DraftStore` SQLCipher encryption / `input_source_id` migration & session split / cross-flush `Backspace` trimming / FTS5 Vietnamese search / TTL+cap pruning / `StorageSettings` incl. `show_dock_icon`, `open_at_login`, `fallback_decoder` / `stats` + `clear_all`).
-  - `draftback-macos`: **9/9** (`is_secure_role`, `needs_manual_accessibility`, `is_code_editor`, `is_terminal_app`, `is_terminal_element`, `prefers_keystroke_fallback`, `is_text_input_role`, `is_hardware_key_event`, `map_keycode_to_input`, `app_icon_png_bytes` < 32 KiB).
+  - `draftback-macos`: **10/10** (`is_secure_role`, `is_self_app` incl. `DraftbackUI`, `needs_manual_accessibility`, `is_code_editor`, `is_terminal_app`, `is_terminal_element`, `prefers_keystroke_fallback`, `is_text_input_role`, `is_hardware_key_event`, `map_keycode_to_input`, `app_icon_png_bytes` < 32 KiB).
   - `draftback-app`: **7/7** (`encode_base64`, `parse_decode_mode`, `record_to_dto` Raw/Telex re-decoding, `BoundedIconCache` eviction, `tray_labels_reflect_active_and_paused_states`, `tray_template_icons_are_monochrome_and_distinct`, `validates_allowed_external_urls`).
 - **Live macOS verification**:
   - `draftback status`: `accessibility: true, input_monitoring: true`.

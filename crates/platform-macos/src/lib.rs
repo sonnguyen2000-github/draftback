@@ -81,7 +81,7 @@ impl MacOsCapture {
             return Ok(CaptureStep::None);
         };
 
-        if app.pid == self_pid || app.bundle_id.as_deref() == Some("com.draftback.app") {
+        if is_self_app(app.pid, self_pid, app.bundle_id.as_deref(), &app.app_name) {
             return Ok(CaptureStep::SelfApp);
         }
 
@@ -372,6 +372,17 @@ pub fn is_code_editor(bundle_id: Option<&str>) -> bool {
     CODE_EDITOR_BUNDLES.contains(&id) || id.starts_with("com.jetbrains.")
 }
 
+/// Returns `true` for the Draftback daemon or its UI helper process (`DraftbackUI`).
+pub fn is_self_app(pid: i32, self_pid: i32, bundle_id: Option<&str>, app_name: &str) -> bool {
+    if pid == self_pid {
+        return true;
+    }
+    if matches!(bundle_id, Some("com.draftback.app") | Some("com.draftback.ui")) {
+        return true;
+    }
+    app_name.eq_ignore_ascii_case("Draftback") || app_name.eq_ignore_ascii_case("DraftbackUI")
+}
+
 /// Returns `true` for terminal emulators whose `AXTextArea` `AXValue` includes stdout/scrollback.
 pub fn is_terminal_app(bundle_id: Option<&str>) -> bool {
     let Some(id) = bundle_id else {
@@ -525,5 +536,15 @@ mod tests {
         assert!(is_text_input_role(Some("AXSearchField")));
         assert!(!is_text_input_role(Some("AXButton")));
         assert!(!is_text_input_role(None));
+    }
+
+    #[test]
+    fn excludes_draftback_and_ui_helper() {
+        assert!(is_self_app(100, 100, None, "anything"));
+        assert!(is_self_app(200, 100, Some("com.draftback.app"), "Draftback"));
+        assert!(is_self_app(200, 100, Some("com.draftback.ui"), "DraftbackUI"));
+        assert!(is_self_app(200, 100, None, "DraftbackUI"));
+        assert!(is_self_app(200, 100, None, "Draftback"));
+        assert!(!is_self_app(200, 100, Some("com.apple.Notes"), "Notes"));
     }
 }
