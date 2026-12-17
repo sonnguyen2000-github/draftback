@@ -147,6 +147,8 @@ pub struct StorageSettings {
     #[serde(default)]
     pub open_at_login: bool,
     #[serde(default)]
+    pub auto_update: bool,
+    #[serde(default)]
     pub theme: ThemePreference,
     #[serde(default)]
     pub fallback_decoder: FallbackDecoderPreference,
@@ -162,6 +164,7 @@ impl Default for StorageSettings {
             show_advanced: false,
             show_dock_icon: false,
             open_at_login: false,
+            auto_update: false,
             theme: ThemePreference::System,
             fallback_decoder: FallbackDecoderPreference::Auto,
         }
@@ -179,6 +182,7 @@ impl StorageSettings {
             show_advanced: self.show_advanced,
             show_dock_icon: self.show_dock_icon,
             open_at_login: self.open_at_login,
+            auto_update: self.auto_update,
             theme: self.theme,
             fallback_decoder: self.fallback_decoder,
         }
@@ -1020,6 +1024,7 @@ mod tests {
             show_advanced: true,
             show_dock_icon: true,
             open_at_login: true,
+            auto_update: true,
             theme: ThemePreference::Dark,
             fallback_decoder: FallbackDecoderPreference::Auto,
         };
@@ -1035,6 +1040,7 @@ mod tests {
                 show_advanced: true,
                 show_dock_icon: true,
                 open_at_login: true,
+                auto_update: true,
                 theme: ThemePreference::Dark,
                 fallback_decoder: FallbackDecoderPreference::Auto,
             }
@@ -1046,6 +1052,7 @@ mod tests {
         let legacy = load_settings(&path);
         assert!(legacy.ignore_option_shortcuts);
         assert!(!legacy.show_advanced);
+        assert!(!legacy.auto_update);
         assert_eq!(legacy.theme, ThemePreference::System);
 
         let _ = fs::remove_file(&path);

@@ -56,12 +56,14 @@ final class UpdateChecker {
 
     var onChange: ((UpdateInfo) -> Void)?
     var onRequestRelaunch: (() -> Void)?
+    var autoUpdateEnabled: (() -> Bool)?
+    private var autoInstallScheduled = false
     private(set) var info: UpdateInfo
 
     init() {
         defaults = UserDefaults(suiteName: "com.draftback.app") ?? .standard
         let bundleVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-        let current = (bundleVersion?.isEmpty == false ? bundleVersion! : "0.1.1")
+        let current = (bundleVersion?.isEmpty == false ? bundleVersion! : "0.1.2")
         let cachedVersion = defaults.string(forKey: Self.latestVersionKey)
         let cachedURL = defaults.string(forKey: Self.releaseURLKey)
         let checkedAt = defaults.object(forKey: Self.lastCheckedKey) as? Date
@@ -145,6 +147,29 @@ final class UpdateChecker {
         }
     }
 
+    func considerAutoInstall() {
+        guard autoUpdateEnabled?() == true,
+              !info.isInstalling,
+              !info.isChecking,
+              info.updateAvailable else {
+            return
+        }
+        guard !autoInstallScheduled else { return }
+        autoInstallScheduled = true
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(1.5))
+            guard let self else { return }
+            self.autoInstallScheduled = false
+            guard self.autoUpdateEnabled?() == true,
+                  !self.info.isInstalling,
+                  !self.info.isChecking,
+                  self.info.updateAvailable else {
+                return
+            }
+            self.installUpdate()
+        }
+    }
+
     private func setInstallStage(_ stage: String, progress: Double) {
         let clamped = max(0, min(1, progress))
         if info.installStage == stage && abs(info.installProgress - clamped) < 0.01 {
@@ -161,6 +186,7 @@ final class UpdateChecker {
             info.lastCheckedAt = Date()
             persist()
             notify()
+            considerAutoInstall()
         }
 
         // Use the public releases/latest redirect instead of api.github.com:

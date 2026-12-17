@@ -107,6 +107,7 @@ struct StorageSettings: Codable, Equatable {
     var show_advanced: Bool
     var show_dock_icon: Bool
     var open_at_login: Bool = false
+    var auto_update: Bool = false
     var theme: ThemePreference
     var fallback_decoder: FallbackDecoderPreference = .auto
 }
@@ -155,6 +156,7 @@ final class DraftbackModel {
             show_advanced: false,
             show_dock_icon: false,
             open_at_login: false,
+            auto_update: false,
             theme: .system,
             fallback_decoder: .auto
         )
@@ -167,13 +169,14 @@ final class DraftbackModel {
         show_advanced: false,
         show_dock_icon: false,
         open_at_login: false,
+        auto_update: false,
         theme: .system,
         fallback_decoder: .auto
     )
     var settingsHint: String = ""
     var toastMessage: String?
 
-    var currentVersion: String = "0.1.1"
+    var currentVersion: String = "0.1.2"
     var updateAvailable: Bool = false
     var latestVersion: String = ""
     var releaseURL: String = ""

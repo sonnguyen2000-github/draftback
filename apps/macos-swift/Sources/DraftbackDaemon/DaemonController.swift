@@ -15,6 +15,7 @@ private struct IPCRequest: Decodable {
 private struct StorageSettingsLite: Decodable {
     let show_dock_icon: Bool
     let open_at_login: Bool
+    let auto_update: Bool
 }
 
 private struct StorageStatsLite: Decodable {
@@ -79,6 +80,18 @@ final class DaemonController {
         updateChecker.onRequestRelaunch = { [weak self] in
             self?.relaunchApp()
         }
+        updateChecker.autoUpdateEnabled = { [weak self] in
+            self?.currentAutoUpdateEnabled ?? false
+        }
+    }
+
+    var currentAutoUpdateEnabled: Bool {
+        guard let statsStr = copyStatsJSON(),
+              let data = statsStr.data(using: .utf8),
+              let parsed = try? JSONDecoder().decode(StorageStatsLite.self, from: data) else {
+            return false
+        }
+        return parsed.settings.auto_update
     }
 
     func startUpdateChecks() {
@@ -238,6 +251,9 @@ final class DaemonController {
                 if lastAppliedOpenAtLogin != parsed.settings.open_at_login {
                     lastAppliedOpenAtLogin = parsed.settings.open_at_login
                     onOpenAtLoginChange?(parsed.settings.open_at_login)
+                }
+                if parsed.settings.auto_update {
+                    updateChecker.considerAutoInstall()
                 }
             }
             return encodeResponse(["ok": true, "stats_json": outJSON])

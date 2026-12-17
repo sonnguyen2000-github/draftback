@@ -827,7 +827,16 @@ struct ContentView: View {
                         }
                         .disabled(model.updateChecking || model.updateInstalling)
                     }
-                    Text("Checks GitHub Releases for new versions. No draft data is sent. Updates run silently via Homebrew Cask or by downloading and verifying the DMG.")
+                    Toggle(
+                        "Auto-update in background (install & restart)",
+                        isOn: $model.settings.auto_update
+                    )
+                    .onChange(of: model.settings.auto_update) { _, enabled in
+                        model.saveSettings(
+                            hint: enabled ? "Auto-update enabled" : "Auto-update disabled"
+                        )
+                    }
+                    Text("Checks GitHub Releases for new versions. No draft data is sent. Updates run silently via Homebrew Cask or by downloading and verifying the DMG. When auto-update is on, Draftback checks periodically (at launch and every 6 hours) and installs + restarts automatically when a newer version is available.")
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                 }
