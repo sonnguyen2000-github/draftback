@@ -86,19 +86,6 @@ final class DaemonAppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         openUI(tab: nil)
-        if !controller.currentShowDockIcon {
-            // LaunchServices can flip a running accessory app back to `.regular`
-            // when reopened via Dock/Finder/open; restore the user's setting so
-            // the Dock icon does not get stuck after closing the window.
-            applyDockPolicy(showDock: false)
-            DispatchQueue.main.async { [weak self] in
-                self?.applyDockPolicy(showDock: false)
-            }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
-                guard let self, !self.controller.currentShowDockIcon else { return }
-                self.applyDockPolicy(showDock: false)
-            }
-        }
         return true
     }
 
