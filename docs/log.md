@@ -176,3 +176,7 @@
 
 33. **Re-baseline release version to `v0.1.0`**
     - *Details*: Reset release/tag/tap baseline to `v0.1.0` with the full current feature set (stable signing, PayPal + VietQR/QR switcher, auto-update toggle, silent updater with progress/cleanup, menu-bar Open CTA). Deleted releases/tags `v0.1.1`–`v0.1.4`, rebuilt signed `v0.1.0` DMG, republished GitHub Release `v0.1.0` and updated Homebrew tap cask to `0.1.0`. All source/docs committed and pushed to `main`.
+
+
+34. **README refresh for current native app & v0.1.0 baseline**
+    - *Details*: Updated README Build-from-Source to native `apps/macos-swift` workflow + `scripts/build-macos-release.sh`, documented Homebrew/DMG update flows, stable signing/Keychain/TCC persistence, Support Draftback (PayPal + VietQR/PayPal QR + no background donation requests), current workspace layout (`crates/ffi`, `apps/macos-swift`, legacy Tauri prototype), and roadmap.

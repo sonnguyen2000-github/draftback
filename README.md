@@ -35,7 +35,8 @@ Browser tabs crash, web forms reset on session timeout, Slack/Discord/chat input
   - **SQLCipher + FTS5 (`unicode61`)** with a 256-bit key stored in the **macOS Keychain**.
   - Configurable **Retention TTL** (default 48h), **Disk Limit** (default 50 MB), **RAM/Cache Limit** (default 16 MB), and `BoundedIconCache` with automatic WAL checkpointing.
 - **Lightweight 2-Process Native macOS App (SwiftUI Liquid Glass + AppKit Daemon)**
-  - `Draftback` idles in the macOS menu bar with **~15–17 MB RAM**, **0.0% CPU**, and **0 idle wakeups**. Clicking the menu bar icon opens the menu only; choose **Open Draftback** (or press `Cmd+Shift+D`) to launch/focus the SwiftUI Liquid Glass window (`DraftbackUI`), which exits completely on close (`Cmd+W` / `Esc`). Includes green/yellow status dot, Basic/Advanced toggle, `Open at login`, auto-update toggle (Settings + Onboarding), signed in-place updates with progress/cleanup, and dedicated **Settings** & **About** tabs.
+  - `Draftback` idles in the macOS menu bar with **~15–17 MB RAM**, **0.0% CPU**, and **0 idle wakeups**. Clicking the menu bar icon opens the menu only; choose **Open Draftback** (or press `Cmd+Shift+D`) to launch/focus the SwiftUI Liquid Glass window (`DraftbackUI`), which exits completely on close (`Cmd+W` / `Esc`). Includes green/yellow status dot, Basic/Advanced toggle, `Open at login`, **auto-update** (manual CTA + opt-in background auto-install toggle in Settings & Onboarding) with signed in-place updates, progress stages and installer cleanup, dedicated **Settings** & **About** tabs, and **Support Draftback** (PayPal + VietQR/PayPal QR) in About.
+  - **Stable-signed & Keychain/TCC friendly**: releases are signed with a stable Apple Development identity so macOS Keychain ACL and Accessibility/Input Monitoring permissions persist across updates.
 
 ---
 
@@ -68,6 +69,8 @@ brew install --cask draftback
 
 Or download the `.dmg` manually from [GitHub Releases](https://github.com/sonnguyen2000-github/draftback/releases/latest).
 
+> Updates can be installed from **Settings → Updates → Update Now**, from the menu bar **⤓ Update Available — vX.Y.Z** CTA, or automatically when **Auto-update in background** is enabled. Homebrew installs upgrade via `brew update-reset` + `brew upgrade --cask draftback`; DMG installs download and verify the release DMG before swapping the app and relaunching.
+
 ---
 
 ## Support Draftback
@@ -91,17 +94,28 @@ You can also open **About → Support Draftback** inside the app for the same Pa
 ### Prerequisites
 - macOS with Xcode Command Line Tools (`xcode-select --install`)
 - Rust toolchain (`rustc` 1.89+ / `cargo`)
+- Python 3 + `dmgbuild` (the release script creates a local venv automatically)
 
-### 1. Run the Menu Bar App
+### 1. Build & Run the Native macOS App
 
 ```sh
-cargo run --release -p draftback-app
+# Build the Rust FFI static library + Swift binaries
+cargo build --release -p draftback-ffi
+(cd apps/macos-swift && swift build -c release)
+
+# Run the daemon (opens the UI window with --open)
+apps/macos-swift/.build/release/Draftback --open
 ```
 
-- Press **`Cmd+Shift+D`** (or click the menu bar icon → **Open Draftback**) to open the app window.
-- Grant **Accessibility** and **Input Monitoring** permissions in *System Settings → Privacy & Security* when prompted.
+Or build a signed `Draftback.app` + styled DMG (output in `dist/`):
 
-> **Tip for local development:** Rebuilding an unsigned binary can reset macOS TCC permissions. Sign local dev builds with a stable self-signed certificate if you rebuild frequently.
+```sh
+./scripts/build-macos-release.sh 0.1.0
+```
+
+> The release script auto-detects the stable Apple Development signing identity (`DRAFTBACK_SIGN_IDENTITY` overrides it; ad-hoc fallback if no identity exists). Using a stable identity keeps Keychain ACL and Accessibility / Input Monitoring permissions across rebuilds and updates.
+>
+> Press **`Cmd+Shift+D`** or click the menu bar icon → **Open Draftback** to open the app window. Grant **Accessibility** and **Input Monitoring** permissions in *System Settings → Privacy & Security* during onboarding.
 
 ### 2. Run the CLI
 
@@ -130,17 +144,21 @@ cargo run -p draftback-cli -- prune
 - **Secure Fields Skipped**: `AXSecureTextField` (password inputs) are checked and skipped **before** reading `AXValue` or buffering keystrokes.
 - **Bundle-ID Denylist**: Password managers (`1Password`, `Bitwarden`, `Keychain Access`) are blocked by default.
 - **Encrypted at Rest**: All drafts are encrypted on disk with SQLCipher (`AES-256`) using a randomly generated key stored in your OS Keychain (`com.draftback.daemon`).
+- **Donations are opt-in**: PayPal/VietQR links in About and README open only when you click them; the app makes no request to PayPal or banking servers.
 
 ---
 
 ## Workspace Layout
 
-| Crate | Path | Responsibility |
-| --- | --- | --- |
-| `draftback-core` | [`crates/core`](crates/core) | Domain types, `PrivacyConfig`, `DraftDebouncer`, `vi` Telex/VNI decoder, `DraftStore` (SQLCipher + FTS5) |
-| `draftback-macos` | [`crates/platform-macos`](crates/platform-macos) | macOS `AXUIElement` capture, `CGWindowList` focus resolution, `CGEventTap`, app icons |
-| `draftback-cli` | [`crates/cli`](crates/cli) | Headless CLI (`status`, `prompt`, `snapshot`, `watch`, `history`, `search`, `prune`) |
-| `draftback-app` | [`crates/app`](crates/app) | Tauri v2 menu bar daemon, Lazy WebView quick-search UI, global shortcut, Settings tab |
+| Path | Responsibility |
+| --- | --- |
+| [`crates/core`](crates/core) | Domain types, `PrivacyConfig`, `DraftDebouncer`, `vi` Telex/VNI decoder, `DraftStore` (SQLCipher + FTS5), settings persistence |
+| [`crates/platform-macos`](crates/platform-macos) | macOS `AXUIElement` capture, `CGWindowList` focus resolution, `CGEventTap`, app icons |
+| [`crates/ffi`](crates/ffi) | C-ABI static library (`draftback-ffi`) consumed by the native Swift daemon |
+| [`crates/cli`](crates/cli) | Headless CLI (`status`, `prompt`, `snapshot`, `watch`, `history`, `search`, `prune`) |
+| [`apps/macos-swift`](apps/macos-swift) | Current native macOS app: AppKit daemon (`DraftbackDaemon`) + on-demand SwiftUI helper (`DraftbackUI`), stable signing, auto-update, Support sheet |
+| [`crates/app`](crates/app) | Legacy Tauri v2 menu bar prototype (kept for reference) |
+| [`scripts/build-macos-release.sh`](scripts/build-macos-release.sh) | Signed `Draftback.app` + styled DMG + `.sha256` release builder |
 
 ---
 
@@ -158,9 +176,11 @@ cargo test --workspace
 - [x] macOS Accessibility capture (`AXValue` + `AXManualAccessibility`) & baseline-on-focus
 - [x] Hardware `CGEventTap` fallback + offline Telex/VNI decoder
 - [x] Encrypted SQLCipher + FTS5 storage + OS Keychain + TTL/disk/RAM limits
-- [x] Tauri v2 menu bar app, Lazy WebView, app icons, Basic/Advanced & Settings tabs
+- [x] Native macOS 2-process app (AppKit daemon + SwiftUI Liquid Glass helper, 3-step onboarding, Settings/About, Support sheet)
+- [x] Tauri v2 prototype (legacy) with Lazy WebView, app icons, Basic/Advanced & Settings tabs
 - [x] Pre-built signed `.dmg` / Homebrew Cask distribution
 - [x] Stable-signed auto-update (manual CTA + opt-in background auto-install with progress & cleanup)
+- [x] PayPal + VietQR donation support (About sheet + README + GitHub FUNDING.yml)
 - [ ] Windows backend (`UIAutomation` + `SetWindowsHookEx`)
 - [ ] Linux backend (`AT-SPI2` / `evdev`)
 
