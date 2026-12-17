@@ -139,3 +139,5 @@
 25. **Update check rate-limited by GitHub API (`v0.1.0` re-baseline)**
     - *Cause*: `api.github.com/repos/.../releases/latest` is limited to 60 unauthenticated requests/hour per IP; after repeated test checks the shared IP got HTTP 403 `API rate limit exceeded`, surfaced as `Update check failed: GitHub returned an unexpected response`.
     - *Fix*: [UpdateChecker.swift](file:///Volumes/T7/draftback/apps/macos-swift/Sources/DraftbackDaemon/UpdateChecker.swift) now checks `https://github.com/sonnguyen2000-github/draftback/releases/latest` and parses the tag from the followed redirect URL (`.../releases/tag/vX.Y.Z`), avoiding the rate-limited API entirely. Re-baselined current feature-complete code to `v0.1.0` (release/tap/tag reset), then published `v0.1.1` as the update target; local fresh install is brew-managed `0.1.0`.
+
+    - *Release `v0.1.1`*: Bumped fallback version to `0.1.1`, built `Draftback-v0.1.1-macos-arm64.dmg` and published as the update target; tap updated to `0.1.1`. Local clean brew install remains `0.1.0` and reports `latest_version: 0.1.1, update_available: true` for manual Update Now testing.
