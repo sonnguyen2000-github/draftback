@@ -470,8 +470,8 @@ func resolveProjectAsset(_ name: String) -> URL? {
         .deletingLastPathComponent()
         .appendingPathComponent("Resources/\(name)")
     let candidates = [
-        helperResources,
         Bundle.main.resourceURL?.appendingPathComponent(name),
+        helperResources,
         URL(fileURLWithPath: fm.currentDirectoryPath).appendingPathComponent("../../crates/app/icons/\(name)"),
         URL(fileURLWithPath: fm.currentDirectoryPath).appendingPathComponent("crates/app/icons/\(name)"),
         URL(fileURLWithPath: "/Volumes/T7/draftback/crates/app/icons/\(name)"),

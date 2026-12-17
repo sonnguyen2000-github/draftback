@@ -79,7 +79,7 @@ final class DaemonAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        openUI(tab: "drafts")
+        openUI(tab: nil)
         return true
     }
 
@@ -286,7 +286,12 @@ final class DaemonAppDelegate: NSObject, NSApplicationDelegate {
 
     private func toggleUI() {
         if let proc = uiProcess, proc.isRunning {
-            closeUI()
+            let isFront = NSRunningApplication(processIdentifier: proc.processIdentifier)?.isActive == true
+            if isFront {
+                closeUI()
+            } else {
+                activateRunningUI(proc, tab: nil)
+            }
         } else {
             openUI(tab: "drafts")
         }
@@ -295,10 +300,15 @@ final class DaemonAppDelegate: NSObject, NSApplicationDelegate {
     private func resolveUIBinaryURL() -> URL? {
         let fm = FileManager.default
         if Bundle.main.bundlePath.hasSuffix(".app") {
-            let helper = Bundle.main.bundleURL
+            let bundled = Bundle.main.bundleURL
+                .appendingPathComponent("Contents/Helpers/DraftbackUI.app/Contents/MacOS/DraftbackUI")
+            if fm.isExecutableFile(atPath: bundled.path) {
+                return bundled
+            }
+            let legacy = Bundle.main.bundleURL
                 .appendingPathComponent("Contents/Helpers/DraftbackUI")
-            if fm.isExecutableFile(atPath: helper.path) {
-                return helper
+            if fm.isExecutableFile(atPath: legacy.path) {
+                return legacy
             }
         }
         if let execURL = Bundle.main.executableURL {
@@ -310,15 +320,27 @@ final class DaemonAppDelegate: NSObject, NSApplicationDelegate {
         return nil
     }
 
-    private func openUI(tab: String) {
+    private func activateRunningUI(_ proc: Process, tab: String?) {
+        if let tab {
+            uiTab = tab
+        }
+        if let running = NSRunningApplication(processIdentifier: proc.processIdentifier) {
+            NSApp.yieldActivation(to: running)
+            running.activate()
+        }
+        let info: [String: Any]? = tab.map { ["tab": $0] }
+        DistributedNotificationCenter.default().postNotificationName(
+            NSNotification.Name("com.draftback.ui.activate"),
+            object: nil,
+            userInfo: info,
+            deliverImmediately: true
+        )
+    }
+
+    private func openUI(tab: String?) {
         if let proc = uiProcess, proc.isRunning {
-            if uiTab == tab {
-                if let running = NSRunningApplication(processIdentifier: proc.processIdentifier) {
-                    running.activate(options: [.activateAllWindows])
-                    return
-                }
-            }
-            closeUI()
+            activateRunningUI(proc, tab: tab)
+            return
         }
 
         guard let helperURL = resolveUIBinaryURL() else {
@@ -326,10 +348,11 @@ final class DaemonAppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
-        uiTab = tab
+        let targetTab = tab ?? "drafts"
+        uiTab = targetTab
         let proc = Process()
         proc.executableURL = helperURL
-        proc.arguments = ["--socket", socketPath, "--tab", tab]
+        proc.arguments = ["--socket", socketPath, "--tab", targetTab]
         proc.terminationHandler = { [weak self] terminated in
             Task { @MainActor [weak self] in
                 guard let self else { return }

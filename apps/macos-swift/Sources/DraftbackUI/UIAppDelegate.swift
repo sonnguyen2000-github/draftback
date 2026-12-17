@@ -22,9 +22,33 @@ final class UIAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let initialTab = AppTab(rawValue: tabStr) ?? .drafts
 
         NSApp.setActivationPolicy(.accessory)
+        if let iconURL = resolveProjectAsset("128x128@2x.png"),
+           let appIcon = NSImage(contentsOf: iconURL) {
+            NSApp.applicationIconImage = appIcon
+        }
         model = DraftbackModel(socketPath: socketPath)
         setupMainMenu()
+        setupActivationObserver()
         openWindow(tab: initialTab)
+    }
+
+    private func setupActivationObserver() {
+        DistributedNotificationCenter.default().addObserver(
+            forName: NSNotification.Name("com.draftback.ui.activate"),
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            let tabName = note.userInfo?["tab"] as? String
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if let tabName, let tab = AppTab(rawValue: tabName) {
+                    self.model.activeTab = tab
+                }
+                self.window?.deminiaturize(nil)
+                self.window?.makeKeyAndOrderFront(nil)
+                NSApp.activate(ignoringOtherApps: true)
+            }
+        }
     }
 
     @objc func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

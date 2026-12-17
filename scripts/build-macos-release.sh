@@ -32,7 +32,6 @@ rm -rf "$APP_BUNDLE" "$DMG_PATH" "${DMG_PATH}.sha256" "$BG_PNG"
 mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Helpers" "$APP_BUNDLE/Contents/Resources"
 
 cp "$BIN_PATH" "$APP_BUNDLE/Contents/MacOS/Draftback"
-cp "$UI_BIN_PATH" "$APP_BUNDLE/Contents/Helpers/DraftbackUI"
 cp "$ROOT_DIR/crates/app/icons/icon.icns" "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
 cp "$ROOT_DIR/crates/app/icons/128x128@2x.png" "$APP_BUNDLE/Contents/Resources/128x128@2x.png"
 cp "$ROOT_DIR/crates/app/icons/tray-active.png" "$APP_BUNDLE/Contents/Resources/tray-active.png"
@@ -104,7 +103,49 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
 </plist>
 EOF
 
+echo "==> Assembling DraftbackUI.app helper bundle..."
+UI_BUNDLE="$APP_BUNDLE/Contents/Helpers/DraftbackUI.app"
+mkdir -p "$UI_BUNDLE/Contents/MacOS" "$UI_BUNDLE/Contents/Resources"
+cp "$UI_BIN_PATH" "$UI_BUNDLE/Contents/MacOS/DraftbackUI"
+cp "$APP_BUNDLE/Contents/Resources/AppIcon.icns" "$UI_BUNDLE/Contents/Resources/AppIcon.icns"
+cp "$APP_BUNDLE/Contents/Resources/Assets.car" "$UI_BUNDLE/Contents/Resources/Assets.car"
+cp "$APP_BUNDLE/Contents/Resources/128x128@2x.png" "$UI_BUNDLE/Contents/Resources/128x128@2x.png"
+
+cat > "$UI_BUNDLE/Contents/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key>
+    <string>Draftback</string>
+    <key>CFBundleDisplayName</key>
+    <string>Draftback</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.draftback.ui</string>
+    <key>CFBundleExecutable</key>
+    <string>DraftbackUI</string>
+    <key>CFBundleVersion</key>
+    <string>${VERSION}</string>
+    <key>CFBundleShortVersionString</key>
+    <string>${VERSION}</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>CFBundleIconName</key>
+    <string>AppIcon</string>
+    <key>LSUIElement</key>
+    <true/>
+    <key>LSMinimumSystemVersion</key>
+    <string>26.0</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+</dict>
+</plist>
+EOF
+
 echo "==> Codesigning ($SIGN_IDENTITY)..."
+codesign --force --deep --sign "$SIGN_IDENTITY" "$UI_BUNDLE"
 codesign --force --deep --sign "$SIGN_IDENTITY" "$APP_BUNDLE"
 
 echo "==> Ensuring dmgbuild venv..."
