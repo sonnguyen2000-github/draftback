@@ -15,7 +15,7 @@
 
 Browser tabs crash, web forms reset on session timeout, Slack/Discord/chat inputs vanish on accidental refresh, and terminal commands disappear before you hit Enter.
 
-`draftback` quietly watches your active text inputs in the background, keeps each input burst in an **encrypted local SQLite + FTS5 database**, and lets you recover anything in milliseconds via **`Cmd+Shift+D`** — with **zero cloud sync, zero telemetry, and ~4–38 MiB RAM**.
+`draftback` quietly watches your active text inputs in the background, keeps each input burst in an **encrypted local SQLite + FTS5 database**, and lets you recover anything in milliseconds via **`Cmd+Shift+D`** — with **zero cloud sync, zero telemetry, and ~15 MB background RAM / 0.0% CPU**.
 
 ---
 
@@ -33,8 +33,8 @@ Browser tabs crash, web forms reset on session timeout, Slack/Discord/chat input
 - **Encrypted Local Storage & Budget Controls**
   - **SQLCipher + FTS5 (`unicode61`)** with a 256-bit key stored in the **macOS Keychain**.
   - Configurable **Retention TTL** (default 48h), **Disk Limit** (default 50 MB), **RAM/Cache Limit** (default 16 MB), and `BoundedIconCache` with automatic WAL checkpointing.
-- **Lightweight Menu Bar UI (`Tauri v2` + Lazy WebView)**
-  - Idles in the macOS menu bar with **Lazy WebView** (~4.4 MiB RAM at startup), green/yellow status dot, Basic/Advanced view toggle, dedicated **Settings** tab, and instant `Cmd+Shift+D` search.
+- **Lightweight 2-Process Native macOS App (SwiftUI Liquid Glass + AppKit Daemon)**
+  - `Draftback` idles in the macOS menu bar with **~15–17 MB RAM**, **0.0% CPU**, and **0 idle wakeups**. The SwiftUI Liquid Glass window (`DraftbackUI`) launches on demand via `Cmd+Shift+D` / menu bar click and exits completely on close (`Cmd+W` / `Esc`), returning UI memory immediately. Includes green/yellow status dot, Basic/Advanced toggle, `Open at login`, and dedicated **Settings** & **About** tabs.
 
 ---
 
@@ -48,12 +48,27 @@ flowchart LR
     Tap --> Privacy
     Privacy -->|"Allowed"| Debounce["600ms Debounce / App Switch"]
     Debounce -->|"Decode Telex / VNI / Raw"| Store[("SQLCipher + FTS5<br/>Key in OS Keychain")]
-    Store --> UI["Tauri v2 Quick Search<br/>(Cmd+Shift+D) & CLI"]
+    Store --> UI["Native SwiftUI Quick Search<br/>(Cmd+Shift+D) & CLI"]
 ```
 
 ---
 
 ## Quick Start (macOS)
+
+### Install via Homebrew (Recommended — Apple Silicon)
+
+```sh
+brew tap sonnguyen2000-github/tap
+brew install --cask draftback
+```
+
+> Homebrew automatically clears `com.apple.quarantine` after install, so macOS Gatekeeper will not block launching `Draftback.app`. You only need to grant **Accessibility** and **Input Monitoring** in *System Settings → Privacy & Security* during onboarding.
+
+Or download the `.dmg` manually from [GitHub Releases](https://github.com/sonnguyen2000-github/draftback/releases/latest).
+
+---
+
+## Build from Source
 
 ### Prerequisites
 - macOS with Xcode Command Line Tools (`xcode-select --install`)
