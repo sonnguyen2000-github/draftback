@@ -4,7 +4,18 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 VERSION="${1:-0.1.0}"
 ARCH="$(uname -m)"
-SIGN_IDENTITY="${DRAFTBACK_SIGN_IDENTITY:--}"
+if [[ -n "${DRAFTBACK_SIGN_IDENTITY:-}" ]]; then
+    SIGN_IDENTITY="$DRAFTBACK_SIGN_IDENTITY"
+else
+    # Prefer a stable signing identity so Keychain ACL trust and macOS TCC
+    # permissions (Accessibility / Input Monitoring) survive app updates.
+    SIGN_IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null \
+        | awk '/Apple Development: Nguyen Son \(65AU67SL5A\)/ {print $2; exit}')"
+    if [[ -z "$SIGN_IDENTITY" ]]; then
+        echo "warning: stable signing identity not found; falling back to ad-hoc" >&2
+        SIGN_IDENTITY="-"
+    fi
+fi
 
 DIST_DIR="$ROOT_DIR/dist"
 APP_BUNDLE="$DIST_DIR/Draftback.app"
