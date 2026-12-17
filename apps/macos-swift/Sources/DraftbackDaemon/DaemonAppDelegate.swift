@@ -246,13 +246,21 @@ final class DaemonAppDelegate: NSObject, NSApplicationDelegate {
     private func syncUpdateState(_ info: UpdateInfo) {
         guard let item = updateMenuItem else { return }
         if info.updateAvailable, let latest = info.latestVersion {
-            let title = "Update Available — v\(latest)"
             let font = NSFont.menuFont(ofSize: 0)
-            let bold = NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask)
-            item.attributedTitle = NSAttributedString(
-                string: "⤓ \(title)",
-                attributes: [.font: bold, .foregroundColor: NSColor.controlAccentColor]
-            )
+            if info.isInstalling {
+                item.attributedTitle = NSAttributedString(
+                    string: "\(info.installStage ?? "Updating…") v\(latest)",
+                    attributes: [.font: font, .foregroundColor: NSColor.secondaryLabelColor]
+                )
+                item.isEnabled = false
+            } else {
+                let bold = NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask)
+                item.attributedTitle = NSAttributedString(
+                    string: "⤓ Update Available — v\(latest)",
+                    attributes: [.font: bold, .foregroundColor: NSColor.controlAccentColor]
+                )
+                item.isEnabled = true
+            }
             item.isHidden = false
         } else {
             item.isHidden = true
@@ -312,7 +320,7 @@ final class DaemonAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func menuOpenUpdate() {
-        controller.openUpdate()
+        controller.installUpdate()
     }
 
     @objc private func menuQuit() {

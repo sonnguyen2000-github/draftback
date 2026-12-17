@@ -648,21 +648,38 @@ struct ContentView: View {
 
     private var updateBanner: some View {
         HStack(spacing: 10) {
-            Image(systemName: "arrow.up.circle.fill")
-                .font(.system(size: 20))
-                .foregroundStyle(.white, .blue)
+            if model.updateInstalling {
+                ProgressView()
+                    .controlSize(.small)
+            } else {
+                Image(systemName: "arrow.up.circle.fill")
+                    .font(.system(size: 20))
+                    .foregroundStyle(.white, .blue)
+            }
             VStack(alignment: .leading, spacing: 2) {
-                Text("Update available: v\(model.latestVersion)")
+                Text(model.updateInstalling ? "Updating to v\(model.latestVersion)…" : "Update available: v\(model.latestVersion)")
                     .font(.system(size: 12.5, weight: .semibold))
-                Text("You're on v\(model.currentVersion). Download the latest release from GitHub.")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.secondary)
+                if model.updateInstalling {
+                    Text(model.updateStage.isEmpty ? "Installing…" : model.updateStage)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                } else if !model.updateInstallError.isEmpty {
+                    Text("Update failed: \(model.updateInstallError)")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.red)
+                } else {
+                    Text("You're on v\(model.currentVersion). Updates automatically via Homebrew or direct DMG install.")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                }
             }
             Spacer()
-            Button("Update Now") {
-                model.openUpdate()
+            if !model.updateInstalling {
+                Button("Update Now") {
+                    model.installUpdate()
+                }
+                .buttonStyle(.borderedProminent)
             }
-            .buttonStyle(.borderedProminent)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
@@ -762,7 +779,10 @@ struct ContentView: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Current version: v\(model.currentVersion)")
-                            if model.updateAvailable {
+                            if model.updateInstalling {
+                                Text(model.updateStage.isEmpty ? "Updating…" : model.updateStage)
+                                    .foregroundStyle(.blue)
+                            } else if model.updateAvailable {
                                 Text("New version available: v\(model.latestVersion)")
                                     .foregroundStyle(.blue)
                             } else if model.updateChecking {
@@ -778,21 +798,30 @@ struct ContentView: View {
                                 Text("You're up to date")
                                     .foregroundStyle(.secondary)
                             }
+                            if !model.updateInstallError.isEmpty && !model.updateInstalling {
+                                Text("Update failed: \(model.updateInstallError)")
+                                    .foregroundStyle(.red)
+                            }
                         }
                         .font(.system(size: 12))
                         Spacer()
-                        if model.updateAvailable {
+                        if model.updateAvailable && !model.updateInstalling {
                             Button("Update to v\(model.latestVersion)") {
-                                model.openUpdate()
+                                model.installUpdate()
                             }
                             .buttonStyle(.borderedProminent)
+                        }
+                        if model.updateAvailable && !model.updateInstalling {
+                            Button("Release Notes") {
+                                model.openUpdate()
+                            }
                         }
                         Button(model.updateChecking ? "Checking…" : "Check for Updates") {
                             model.checkForUpdate()
                         }
-                        .disabled(model.updateChecking)
+                        .disabled(model.updateChecking || model.updateInstalling)
                     }
-                    Text("Checks GitHub Releases for new versions. No draft data is sent.")
+                    Text("Checks GitHub Releases for new versions. No draft data is sent. Updates run silently via Homebrew Cask or by downloading and verifying the DMG.")
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                 }

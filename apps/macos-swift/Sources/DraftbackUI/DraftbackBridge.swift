@@ -179,6 +179,9 @@ final class DraftbackModel {
     var releaseURL: String = ""
     var updateChecking: Bool = false
     var updateError: String = ""
+    var updateInstalling: Bool = false
+    var updateStage: String = ""
+    var updateInstallError: String = ""
 
     private var permissionPollTick: Int = 0
     private var lastAppliedTheme: ThemePreference?
@@ -218,6 +221,15 @@ final class DraftbackModel {
         }
         if let error = res["update_error"] as? String {
             updateError = error
+        }
+        if let installing = res["update_installing"] as? Bool {
+            updateInstalling = installing
+        }
+        if let stage = res["update_stage"] as? String {
+            updateStage = stage
+        }
+        if let installError = res["update_install_error"] as? String {
+            updateInstallError = installError
         }
     }
 
@@ -414,6 +426,11 @@ final class DraftbackModel {
         updateChecking = true
         updateError = ""
         _ = client.call("check_for_update")
+    }
+
+    func installUpdate() {
+        updateInstallError = ""
+        _ = client.call("install_update")
     }
 
     func openUpdate() {

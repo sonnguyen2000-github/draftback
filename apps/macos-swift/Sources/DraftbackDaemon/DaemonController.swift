@@ -75,10 +75,17 @@ final class DaemonController {
         updateChecker.onChange = { [weak self] info in
             self?.onUpdateChange?(info)
         }
+        updateChecker.onRequestRelaunch = { [weak self] in
+            self?.relaunchApp()
+        }
     }
 
     func startUpdateChecks() {
         updateChecker.start()
+    }
+
+    func installUpdate() {
+        updateChecker.installUpdate()
     }
 
     @discardableResult
@@ -179,6 +186,10 @@ final class DaemonController {
 
         case "check_for_update":
             updateChecker.checkNow()
+            return encodeResponse(["ok": true].merging(updateStateFields()) { _, new in new })
+
+        case "install_update":
+            installUpdate()
             return encodeResponse(["ok": true].merging(updateStateFields()) { _, new in new })
 
         case "open_update":
@@ -407,6 +418,9 @@ final class DaemonController {
             "release_url": info.releaseURL ?? "",
             "update_checking": info.isChecking,
             "update_error": info.lastError ?? "",
+            "update_installing": info.isInstalling,
+            "update_stage": info.installStage ?? "",
+            "update_install_error": info.installError ?? "",
         ]
     }
 
