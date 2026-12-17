@@ -29,6 +29,7 @@ private struct StatusLite: Decodable {
 final class DaemonController {
     private var engine: OpaquePointer?
     private var lastAppliedOpenAtLogin: Bool?
+    private var lastAppliedShowDockIcon: Bool?
     private static let suiteName = "com.draftback.app"
     private static let onboardingKey = "draftback.onboardingCompleted"
     private static let onboardingStepKey = "draftback.onboardingStep"
@@ -127,7 +128,10 @@ final class DaemonController {
            let data = statsStr.data(using: .utf8),
            let parsed = try? JSONDecoder().decode(StorageStatsLite.self, from: data) {
             lastAppliedOpenAtLogin = parsed.settings.open_at_login
-            onDockPolicyChange?(parsed.settings.show_dock_icon)
+            if lastAppliedShowDockIcon != parsed.settings.show_dock_icon {
+                lastAppliedShowDockIcon = parsed.settings.show_dock_icon
+                onDockPolicyChange?(parsed.settings.show_dock_icon)
+            }
         }
         onStatusChange?(currentPaused)
     }
@@ -227,7 +231,10 @@ final class DaemonController {
             } ?? "{}"
             if let data = outJSON.data(using: .utf8),
                let parsed = try? JSONDecoder().decode(StorageStatsLite.self, from: data) {
-                onDockPolicyChange?(parsed.settings.show_dock_icon)
+                if lastAppliedShowDockIcon != parsed.settings.show_dock_icon {
+                    lastAppliedShowDockIcon = parsed.settings.show_dock_icon
+                    onDockPolicyChange?(parsed.settings.show_dock_icon)
+                }
                 if lastAppliedOpenAtLogin != parsed.settings.open_at_login {
                     lastAppliedOpenAtLogin = parsed.settings.open_at_login
                     onOpenAtLoginChange?(parsed.settings.open_at_login)
@@ -420,6 +427,7 @@ final class DaemonController {
             "update_error": info.lastError ?? "",
             "update_installing": info.isInstalling,
             "update_stage": info.installStage ?? "",
+            "update_progress": info.installProgress,
             "update_install_error": info.installError ?? "",
         ]
     }

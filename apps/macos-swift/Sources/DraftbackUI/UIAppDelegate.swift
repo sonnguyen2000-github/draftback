@@ -29,7 +29,48 @@ final class UIAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model = DraftbackModel(socketPath: socketPath)
         setupMainMenu()
         setupActivationObserver()
+        setupFocusObserver()
         openWindow(tab: initialTab)
+    }
+
+    private func setupFocusObserver() {
+        NotificationCenter.default.addObserver(
+            forName: Notification.Name("com.draftback.ui.refocus"),
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.activateWindow()
+            }
+        }
+    }
+
+    private func activateWindow() {
+        guard let win = window, win.isVisible else { return }
+        if win.isMiniaturized {
+            win.deminiaturize(nil)
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        win.makeKeyAndOrderFront(nil)
+    }
+
+    private func ensureKeyWindow() {
+        guard let win = window, win.isVisible, !win.isMiniaturized else { return }
+        if win.attachedSheet == nil, !win.isKeyWindow {
+            win.makeKeyAndOrderFront(nil)
+        }
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        ensureKeyWindow()
+    }
+
+    func windowDidResignKey(_ notification: Notification) {
+        guard NSApp.isActive else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, NSApp.isActive else { return }
+            self.ensureKeyWindow()
+        }
     }
 
     private func setupActivationObserver() {

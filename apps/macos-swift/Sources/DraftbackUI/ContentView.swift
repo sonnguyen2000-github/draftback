@@ -656,11 +656,14 @@ struct ContentView: View {
                     .font(.system(size: 20))
                     .foregroundStyle(.white, .blue)
             }
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(model.updateInstalling ? "Updating to v\(model.latestVersion)…" : "Update available: v\(model.latestVersion)")
                     .font(.system(size: 12.5, weight: .semibold))
                 if model.updateInstalling {
-                    Text(model.updateStage.isEmpty ? "Installing…" : model.updateStage)
+                    ProgressView(value: min(max(model.updateProgress, 0), 1))
+                        .progressViewStyle(.linear)
+                        .frame(maxWidth: 360)
+                    Text("\(model.updateStage.isEmpty ? "Installing…" : model.updateStage) \(Int((min(max(model.updateProgress, 0), 1)) * 100))%")
                         .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
                 } else if !model.updateInstallError.isEmpty {
@@ -780,8 +783,11 @@ struct ContentView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Current version: v\(model.currentVersion)")
                             if model.updateInstalling {
-                                Text(model.updateStage.isEmpty ? "Updating…" : model.updateStage)
+                                Text("\(model.updateStage.isEmpty ? "Updating…" : model.updateStage) \(Int((min(max(model.updateProgress, 0), 1)) * 100))%")
                                     .foregroundStyle(.blue)
+                                ProgressView(value: min(max(model.updateProgress, 0), 1))
+                                    .progressViewStyle(.linear)
+                                    .frame(maxWidth: 280)
                             } else if model.updateAvailable {
                                 Text("New version available: v\(model.latestVersion)")
                                     .foregroundStyle(.blue)

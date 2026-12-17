@@ -71,7 +71,7 @@ final class DaemonAppDelegate: NSObject, NSApplicationDelegate {
             NSLog("draftback: failed to start IPC server: \(error)")
         }
 
-        applyDockPolicy(showDock: controller.needsOnboarding ? true : controller.currentShowDockIcon)
+        applyDockPolicy(showDock: controller.currentShowDockIcon)
         setupTray()
         syncTrayStatus(paused: controller.currentPaused)
         syncUpdateState(controller.updateChecker.info)
@@ -248,8 +248,9 @@ final class DaemonAppDelegate: NSObject, NSApplicationDelegate {
         if info.updateAvailable, let latest = info.latestVersion {
             let font = NSFont.menuFont(ofSize: 0)
             if info.isInstalling {
+                let percent = Int((min(max(info.installProgress, 0), 1)) * 100)
                 item.attributedTitle = NSAttributedString(
-                    string: "\(info.installStage ?? "Updating…") v\(latest)",
+                    string: "\(info.installStage ?? "Updating…") \(percent)%",
                     attributes: [.font: font, .foregroundColor: NSColor.secondaryLabelColor]
                 )
                 item.isEnabled = false

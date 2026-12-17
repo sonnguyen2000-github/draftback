@@ -10,6 +10,7 @@ struct UpdateInfo: Equatable {
     var lastError: String?
     var isInstalling: Bool = false
     var installStage: String?
+    var installProgress: Double = 0
     var installError: String?
 
     var updateAvailable: Bool {
@@ -67,7 +68,7 @@ final class UpdateChecker {
     init() {
         defaults = UserDefaults(suiteName: "com.draftback.app") ?? .standard
         let bundleVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-        let current = (bundleVersion?.isEmpty == false ? bundleVersion! : "0.1.4")
+        let current = (bundleVersion?.isEmpty == false ? bundleVersion! : "0.1.5")
         let cachedVersion = defaults.string(forKey: Self.latestVersionKey)
         let cachedURL = defaults.string(forKey: Self.releaseURLKey)
         let checkedAt = defaults.object(forKey: Self.lastCheckedKey) as? Date
@@ -122,25 +123,37 @@ final class UpdateChecker {
         }
         info.isInstalling = true
         info.installError = nil
+        info.installProgress = 0
         info.installStage = "Preparing update…"
         notify()
 
         if let brewPath = UpdateInstallTools.detectBrew() {
-            info.installStage = "Updating via Homebrew…"
-            notify()
+            let onStage: @Sendable (String, Double) -> Void = { [weak self] stage, progress in
+                Task { @MainActor [weak self] in
+                    self?.setInstallStage(stage, progress: progress)
+                }
+            }
             installTask = Task { [weak self] in
                 let error = await Task.detached {
-                    UpdateInstallTools.runBrewUpgrade(brewPath: brewPath)
+                    UpdateInstallTools.runBrewUpgrade(brewPath: brewPath, onStage: onStage)
                 }.value
                 self?.finishInstall(error: error)
             }
         } else {
-            info.installStage = "Downloading v\(latest)…"
-            notify()
             installTask = Task { [weak self] in
                 await self?.runDirectDMGInstall(version: latest)
             }
         }
+    }
+
+    private func setInstallStage(_ stage: String, progress: Double) {
+        let clamped = max(0, min(1, progress))
+        if info.installStage == stage && abs(info.installProgress - clamped) < 0.01 {
+            return
+        }
+        info.installStage = stage
+        info.installProgress = clamped
+        notify()
     }
 
     private func performCheck() async {
@@ -187,10 +200,26 @@ final class UpdateChecker {
     }
 
     private func runDirectDMGInstall(version: String) async {
-        let tempDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("draftback-update-\(UUID().uuidString)")
+        let fm = FileManager.default
+        let tempDir = fm.temporaryDirectory.appendingPathComponent("draftback-update-\(UUID().uuidString)")
+        let mountDir = tempDir.appendingPathComponent("mnt").path
+        let targetApp = Bundle.main.bundlePath
+        let stagingApp = "\(targetApp).update-new"
+        var mounted = false
+
+        func cleanup() async {
+            if mounted {
+                await Task.detached { UpdateInstallTools.detachDMG(mountDir: mountDir) }.value
+                mounted = false
+            }
+            try? fm.removeItem(at: tempDir)
+            if stagingApp != targetApp {
+                try? fm.removeItem(atPath: stagingApp)
+            }
+        }
+
         do {
-            try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+            try fm.createDirectory(at: tempDir, withIntermediateDirectories: true)
 
             let base = "https://github.com/sonnguyen2000-github/draftback/releases/download/v\(version)"
             let dmgName = "Draftback-v\(version)-macos-arm64.dmg"
@@ -199,7 +228,21 @@ final class UpdateChecker {
                 throw UpdateInstallError(message: "Invalid release download URL")
             }
 
-            let dmgData = try await fetchData(dmgURL, timeout: 120)
+            setInstallStage("Downloading v\(version)…", progress: 0.04)
+            let dmgPath = tempDir.appendingPathComponent(dmgName)
+            let onProgress: @Sendable (Double) -> Void = { [weak self] fraction in
+                Task { @MainActor [weak self] in
+                    self?.setInstallStage("Downloading v\(version)…", progress: 0.04 + fraction * 0.48)
+                }
+            }
+            let downloader = ProgressDownloader(
+                destination: dmgPath,
+                timeout: 120,
+                onProgress: onProgress
+            )
+            _ = try await downloader.download(from: dmgURL)
+
+            setInstallStage("Downloading checksum…", progress: 0.54)
             let shaData = try await fetchData(shaURL, timeout: 30)
             guard let shaText = String(data: shaData, encoding: .utf8),
                   let expectedHash = shaText
@@ -208,11 +251,7 @@ final class UpdateChecker {
                 throw UpdateInstallError(message: "Invalid checksum file")
             }
 
-            let dmgPath = tempDir.appendingPathComponent(dmgName)
-            try dmgData.write(to: dmgPath, options: .atomic)
-
-            info.installStage = "Verifying v\(version)…"
-            notify()
+            setInstallStage("Verifying checksum…", progress: 0.58)
             let actualHash = await Task.detached {
                 UpdateInstallTools.sha256Hex(of: dmgPath.path)
             }.value
@@ -220,21 +259,41 @@ final class UpdateChecker {
                 throw UpdateInstallError(message: "Checksum mismatch — download discarded")
             }
 
-            info.installStage = "Installing v\(version)…"
-            notify()
-            let target = Bundle.main.bundlePath
-            let error = await Task.detached {
-                UpdateInstallTools.installFromDMG(
-                    dmgPath: dmgPath.path,
-                    expectedVersion: version,
-                    targetAppPath: target,
-                    tempDir: tempDir.path
-                )
+            setInstallStage("Extracting disk image…", progress: 0.66)
+            let mountErr = await Task.detached {
+                UpdateInstallTools.mountDMG(dmgPath: dmgPath.path, mountDir: mountDir)
             }.value
-            try? FileManager.default.removeItem(at: tempDir)
-            finishInstall(error: error)
+            if let mountErr { throw UpdateInstallError(message: mountErr) }
+            mounted = true
+
+            setInstallStage("Verifying app signature…", progress: 0.74)
+            let sourceApp = "\(mountDir)/Draftback.app"
+            let verifyErr = await Task.detached {
+                UpdateInstallTools.verifyMountedApp(sourceApp: sourceApp, expectedVersion: version)
+            }.value
+            if let verifyErr { throw UpdateInstallError(message: verifyErr) }
+
+            setInstallStage("Copying Draftback.app…", progress: 0.80)
+            let copyErr = await Task.detached {
+                UpdateInstallTools.copyApp(sourceApp: sourceApp, stagingPath: stagingApp)
+            }.value
+            if let copyErr { throw UpdateInstallError(message: copyErr) }
+
+            setInstallStage("Preparing installation…", progress: 0.86)
+            await Task.detached { UpdateInstallTools.detachDMG(mountDir: mountDir) }.value
+            mounted = false
+
+            setInstallStage("Installing update…", progress: 0.90)
+            let swapErr = await Task.detached {
+                UpdateInstallTools.swapApp(targetAppPath: targetApp, stagingPath: stagingApp)
+            }.value
+            if let swapErr { throw UpdateInstallError(message: swapErr) }
+
+            setInstallStage("Cleaning up downloaded files…", progress: 0.96)
+            await cleanup()
+            finishInstall(error: nil)
         } catch {
-            try? FileManager.default.removeItem(at: tempDir)
+            await cleanup()
             finishInstall(error: error.localizedDescription)
         }
     }
@@ -254,14 +313,16 @@ final class UpdateChecker {
         if let error {
             info.isInstalling = false
             info.installStage = nil
+            info.installProgress = 0
             info.installError = error
             notify()
             return
         }
         info.installStage = "Restarting…"
+        info.installProgress = 1
         notify()
         Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .milliseconds(500))
+            try? await Task.sleep(for: .milliseconds(700))
             self?.onRequestRelaunch?()
         }
     }
@@ -280,6 +341,92 @@ final class UpdateChecker {
 
     private func notify() {
         onChange?(info)
+    }
+}
+
+nonisolated final class ProgressDownloader: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+    private let destination: URL
+    private let timeout: TimeInterval
+    private let onProgress: @Sendable (Double) -> Void
+    nonisolated(unsafe) private var continuation: CheckedContinuation<URL, Error>?
+    nonisolated(unsafe) private var finishedLocation: URL?
+    nonisolated(unsafe) private var responseError: Error?
+    nonisolated(unsafe) private var movedError: Error?
+
+    nonisolated(unsafe) private lazy var session: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = timeout
+        config.timeoutIntervalForResource = timeout
+        return URLSession(configuration: config, delegate: self, delegateQueue: nil)
+    }()
+
+    init(
+        destination: URL,
+        timeout: TimeInterval,
+        onProgress: @escaping @Sendable (Double) -> Void
+    ) {
+        self.destination = destination
+        self.timeout = timeout
+        self.onProgress = onProgress
+    }
+
+    func download(from url: URL) async throws -> URL {
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
+        request.setValue("Draftback-macOS", forHTTPHeaderField: "User-Agent")
+        return try await withCheckedThrowingContinuation { continuation in
+            self.continuation = continuation
+            session.downloadTask(with: request).resume()
+        }
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        downloadTask: URLSessionDownloadTask,
+        didWriteData bytesWritten: Int64,
+        totalBytesWritten: Int64,
+        totalBytesExpectedToWrite: Int64
+    ) {
+        guard totalBytesExpectedToWrite > 0 else { return }
+        let fraction = Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)
+        onProgress(max(0, min(1, fraction)))
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        downloadTask: URLSessionDownloadTask,
+        didFinishDownloadingTo location: URL
+    ) {
+        if let http = downloadTask.response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            responseError = UpdateInstallError(message: "Download failed (HTTP \(http.statusCode))")
+            return
+        }
+        do {
+            let fm = FileManager.default
+            try? fm.removeItem(at: destination)
+            try fm.moveItem(at: location, to: destination)
+            finishedLocation = destination
+        } catch {
+            movedError = error
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        defer {
+            session.finishTasksAndInvalidate()
+        }
+        guard let continuation else { return }
+        self.continuation = nil
+        if let error {
+            continuation.resume(throwing: error)
+        } else if let responseError {
+            continuation.resume(throwing: responseError)
+        } else if let movedError {
+            continuation.resume(throwing: movedError)
+        } else if let finishedLocation {
+            continuation.resume(returning: finishedLocation)
+        } else {
+            continuation.resume(throwing: UpdateInstallError(message: "Download did not finish"))
+        }
     }
 }
 
@@ -332,27 +479,106 @@ nonisolated final class UpdateInstallTools {
         return RunResult(status: proc.terminationStatus, output: String(data: data, encoding: .utf8) ?? "")
     }
 
+    static func runStreaming(
+        _ executable: String,
+        _ args: [String],
+        environment additions: [String: String] = [:],
+        onLine: @escaping @Sendable (String) -> Void
+    ) -> RunResult {
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: executable)
+        proc.arguments = args
+        var env = ProcessInfo.processInfo.environment
+        for (key, value) in additions {
+            env[key] = value
+        }
+        proc.environment = env
+        proc.standardInput = FileHandle.nullDevice
+        let pipe = Pipe()
+        proc.standardOutput = pipe
+        proc.standardError = pipe
+        do {
+            try proc.run()
+        } catch {
+            return RunResult(status: 1, output: error.localizedDescription)
+        }
+        let handle = pipe.fileHandleForReading
+        var captured = ""
+        var pending = Data()
+        while true {
+            let chunk = (try? handle.read(upToCount: 4096)) ?? nil
+            if let chunk, !chunk.isEmpty {
+                pending.append(chunk)
+                while let newline = pending.firstIndex(of: 0x0A) {
+                    let lineData = pending.prefix(upTo: newline)
+                    pending.removeSubrange(...newline)
+                    let line = String(data: lineData, encoding: .utf8) ?? ""
+                    captured += line + "\n"
+                    onLine(line)
+                }
+            } else {
+                break
+            }
+        }
+        if !pending.isEmpty {
+            let line = String(data: pending, encoding: .utf8) ?? ""
+            captured += line
+            onLine(line)
+        }
+        proc.waitUntilExit()
+        return RunResult(status: proc.terminationStatus, output: captured)
+    }
+
     static func tail(_ text: String, limit: Int = 400) -> String {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.count > limit else { return trimmed }
         return "…" + String(trimmed.suffix(limit))
     }
 
-    static func runBrewUpgrade(brewPath: String) -> String? {
+    static func runBrewUpgrade(
+        brewPath: String,
+        onStage: @escaping @Sendable (String, Double) -> Void
+    ) -> String? {
         let env = [
             "HOMEBREW_NO_AUTO_UPDATE": "1",
             "HOMEBREW_NO_ENV_HINTS": "1",
             "HOMEBREW_NO_INSTALL_CLEANUP": "1",
             "NONINTERACTIVE": "1",
         ]
+
+        onStage("Updating Homebrew metadata…", 0.08)
         let update = run(brewPath, ["update", "--quiet"], environment: env)
         if !update.ok {
             return "Homebrew update failed: \(tail(update.output))"
         }
-        let upgrade = run(brewPath, ["upgrade", "--cask", "draftback"], environment: env)
+
+        onStage("Downloading via Homebrew…", 0.25)
+        let onLine: @Sendable (String) -> Void = { line in
+            let lower = line.lowercased()
+            if lower.contains("fetching") || lower.contains("downloading") {
+                onStage("Downloading via Homebrew…", 0.35)
+            } else if lower.contains("upgrading") || lower.contains("installing") {
+                onStage("Extracting & installing via Homebrew…", 0.55)
+            } else if lower.contains("backing up") || lower.contains("removing app") {
+                onStage("Replacing Draftback.app…", 0.72)
+            } else if lower.contains("moving app") {
+                onStage("Installing new version…", 0.84)
+            } else if lower.contains("purging") || lower.contains("cleanup") {
+                onStage("Cleaning up old files…", 0.93)
+            }
+        }
+        let upgrade = runStreaming(
+            brewPath,
+            ["upgrade", "--cask", "draftback"],
+            environment: env,
+            onLine: onLine
+        )
         if !upgrade.ok {
             return "Homebrew upgrade failed: \(tail(upgrade.output))"
         }
+
+        onStage("Cleaning up downloaded files…", 0.96)
+        _ = run(brewPath, ["cleanup", "--prune=all", "draftback"], environment: env)
         return nil
     }
 
@@ -365,51 +591,31 @@ nonisolated final class UpdateInstallTools {
             .map(String.init)
     }
 
-    static func installFromDMG(
-        dmgPath: String,
-        expectedVersion: String,
-        targetAppPath: String,
-        tempDir: String
-    ) -> String? {
+    static func mountDMG(dmgPath: String, mountDir: String) -> String? {
         let fm = FileManager.default
-        guard targetAppPath.hasSuffix(".app") else {
-            return "Auto-update requires Draftback.app bundle"
-        }
-        let targetParent = URL(fileURLWithPath: targetAppPath).deletingLastPathComponent().path
-        guard fm.isWritableFile(atPath: targetParent) else {
-            return "No write permission for \(targetParent)"
-        }
-
-        let mountDir = "\(tempDir)/mnt"
-        let stagingPath = "\(targetAppPath).update-new"
-        let backupPath = "\(targetAppPath).update-old"
-        var mounted = false
-
-        defer {
-            if mounted {
-                _ = run("/usr/bin/hdiutil", ["detach", mountDir, "-force", "-quiet"])
-            }
-        }
-
         do {
             try fm.createDirectory(atPath: mountDir, withIntermediateDirectories: true)
         } catch {
             return "Cannot create mount directory: \(error.localizedDescription)"
         }
-
         let attach = run("/usr/bin/hdiutil", [
             "attach", "-nobrowse", "-readonly", "-noautoopen", "-mountpoint", mountDir, dmgPath,
         ])
         guard attach.ok else {
             return "Failed to mount update disk image: \(tail(attach.output))"
         }
-        mounted = true
+        return nil
+    }
 
-        let sourceApp = "\(mountDir)/Draftback.app"
+    static func detachDMG(mountDir: String) {
+        _ = run("/usr/bin/hdiutil", ["detach", mountDir, "-force", "-quiet"])
+    }
+
+    static func verifyMountedApp(sourceApp: String, expectedVersion: String) -> String? {
+        let fm = FileManager.default
         guard fm.fileExists(atPath: sourceApp) else {
             return "Update disk image does not contain Draftback.app"
         }
-
         let versionRes = run("/usr/libexec/PlistBuddy", [
             "-c", "Print :CFBundleShortVersionString", "\(sourceApp)/Contents/Info.plist",
         ])
@@ -420,34 +626,44 @@ nonisolated final class UpdateInstallTools {
         guard foundVersion == expectedVersion else {
             return "Update version mismatch (expected \(expectedVersion), got \(foundVersion))"
         }
-
         let verify = run("/usr/bin/codesign", ["--verify", "--deep", "--strict", sourceApp])
         guard verify.ok else {
             return "Update signature verification failed: \(tail(verify.output))"
         }
+        return nil
+    }
 
+    static func copyApp(sourceApp: String, stagingPath: String) -> String? {
+        let fm = FileManager.default
         try? fm.removeItem(atPath: stagingPath)
-        try? fm.removeItem(atPath: backupPath)
         let ditto = run("/usr/bin/ditto", [sourceApp, stagingPath])
         guard ditto.ok else {
             return "Failed to copy update: \(tail(ditto.output))"
         }
         _ = run("/usr/bin/xattr", ["-dr", "com.apple.quarantine", stagingPath])
+        return nil
+    }
 
-        _ = run("/usr/bin/hdiutil", ["detach", mountDir, "-quiet"])
-        mounted = false
-
+    static func swapApp(targetAppPath: String, stagingPath: String) -> String? {
+        let fm = FileManager.default
+        guard targetAppPath.hasSuffix(".app") else {
+            return "Auto-update requires Draftback.app bundle"
+        }
+        let targetParent = URL(fileURLWithPath: targetAppPath).deletingLastPathComponent().path
+        guard fm.isWritableFile(atPath: targetParent) else {
+            return "No write permission for \(targetParent)"
+        }
+        let backupPath = "\(targetAppPath).update-old"
+        try? fm.removeItem(atPath: backupPath)
         do {
             try fm.moveItem(atPath: targetAppPath, toPath: backupPath)
         } catch {
-            try? fm.removeItem(atPath: stagingPath)
             return "Cannot replace app: \(error.localizedDescription)"
         }
         do {
             try fm.moveItem(atPath: stagingPath, toPath: targetAppPath)
         } catch {
             try? fm.moveItem(atPath: backupPath, toPath: targetAppPath)
-            try? fm.removeItem(atPath: stagingPath)
             return "Cannot install update: \(error.localizedDescription)"
         }
         try? fm.removeItem(atPath: backupPath)

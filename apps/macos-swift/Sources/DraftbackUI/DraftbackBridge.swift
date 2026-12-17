@@ -173,7 +173,7 @@ final class DraftbackModel {
     var settingsHint: String = ""
     var toastMessage: String?
 
-    var currentVersion: String = "0.1.4"
+    var currentVersion: String = "0.1.5"
     var updateAvailable: Bool = false
     var latestVersion: String = ""
     var releaseURL: String = ""
@@ -181,6 +181,7 @@ final class DraftbackModel {
     var updateError: String = ""
     var updateInstalling: Bool = false
     var updateStage: String = ""
+    var updateProgress: Double = 0
     var updateInstallError: String = ""
 
     private var permissionPollTick: Int = 0
@@ -228,9 +229,16 @@ final class DraftbackModel {
         if let stage = res["update_stage"] as? String {
             updateStage = stage
         }
+        if let progress = res["update_progress"] as? NSNumber {
+            updateProgress = progress.doubleValue
+        }
         if let installError = res["update_install_error"] as? String {
             updateInstallError = installError
         }
+    }
+
+    private func requestWindowRefocus() {
+        NotificationCenter.default.post(name: Notification.Name("com.draftback.ui.refocus"), object: nil)
     }
 
     private func refreshStateFromDaemon() {
@@ -260,12 +268,14 @@ final class DraftbackModel {
         engineStarted = true
         refreshAll()
         applyTheme()
+        requestWindowRefocus()
     }
 
     func setOnboardingStep(_ step: Int) {
         let clamped = min(max(step, 0), 2)
         onboardingStep = clamped
         _ = client.call("set_onboarding_step", params: ["step": clamped])
+        requestWindowRefocus()
     }
 
     func completeOnboarding() {
@@ -274,6 +284,7 @@ final class DraftbackModel {
         onboardingStep = 0
         needsOnboarding = false
         setWindowVisible(true)
+        requestWindowRefocus()
     }
 
     func setWindowVisible(_ visible: Bool) {
@@ -359,6 +370,7 @@ final class DraftbackModel {
             refreshDrafts()
         }
         showSettingsHint(hint)
+        requestWindowRefocus()
     }
 
     func applyTheme() {
