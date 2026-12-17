@@ -27,6 +27,6 @@ text_size = 13
 icon_size = 128
 
 icon_locations = {
-    "Draftback.app": (185, 190),
-    "Applications": (475, 190),
+    "Draftback.app": (170, 205),
+    "Applications": (490, 205),
 }

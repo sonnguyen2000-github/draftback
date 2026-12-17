@@ -180,3 +180,7 @@
 
 34. **README refresh for current native app & v0.1.0 baseline**
     - *Details*: Updated README Build-from-Source to native `apps/macos-swift` workflow + `scripts/build-macos-release.sh`, documented Homebrew/DMG update flows, stable signing/Keychain/TCC persistence, Support Draftback (PayPal + VietQR/PayPal QR + no background donation requests), current workspace layout (`crates/ffi`, `apps/macos-swift`, legacy Tauri prototype), and roadmap.
+
+
+35. **DMG installer window redesigned to clean native drag-to-Applications style (`v0.1.0`)**
+    - *Details*: [generate-dmg-bg.swift](file:///Volumes/T7/draftback/scripts/generate-dmg-bg.swift) now draws a clean light-neutral gradient background with "Drag Draftback to Applications" title and a thick blue rounded arrow between icons (removed the old colorful gradient frame/white card/footer caption); [dmgbuild-settings.py](file:///Volumes/T7/draftback/scripts/dmgbuild-settings.py) centers `Draftback.app` at `(170, 205)` and `Applications` at `(490, 205)` under the title/arrow. Note: Finder DMG background is a static bitmap — it cannot auto-switch per light/dark system appearance in a single DMG; the reference-style light content area still displays with a dark Finder titlebar in dark mode. Rebuilt signed `Draftback-v0.1.0-macos-arm64.dmg`, re-uploaded release asset + `.sha256`, and refreshed Homebrew tap cask sha256.

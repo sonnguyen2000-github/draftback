@@ -7,7 +7,7 @@ guard CommandLine.arguments.count >= 2 else {
 }
 
 let outputPath = CommandLine.arguments[1]
-let version = CommandLine.arguments.count >= 3 ? CommandLine.arguments[2] : "0.1.0"
+_ = CommandLine.arguments.count >= 3 ? CommandLine.arguments[2] : "0.1.0"
 
 let widthPt: CGFloat = 660
 let heightPt: CGFloat = 400
@@ -37,55 +37,46 @@ guard let ctx = NSGraphicsContext(bitmapImageRep: rep) else {
 }
 NSGraphicsContext.current = ctx
 
-// Vibrant gradient frame (Draftback blue -> indigo -> cyan)
-let outerRect = NSRect(x: 0, y: 0, width: widthPt, height: heightPt)
-let leftColor = NSColor(srgbRed: 0.42, green: 0.36, blue: 0.94, alpha: 1.0)
-let midColor = NSColor(srgbRed: 0.23, green: 0.51, blue: 0.96, alpha: 1.0)
-let rightColor = NSColor(srgbRed: 0.08, green: 0.72, blue: 0.90, alpha: 1.0)
-if let gradient = NSGradient(colors: [leftColor, midColor, rightColor]) {
-    gradient.draw(in: outerRect, angle: -18)
+// Clean macOS-style installer background (light neutral, like a native DMG drop target).
+let fullRect = NSRect(x: 0, y: 0, width: widthPt, height: heightPt)
+let topColor = NSColor(srgbRed: 0.988, green: 0.988, blue: 0.992, alpha: 1.0)
+let bottomColor = NSColor(srgbRed: 0.949, green: 0.949, blue: 0.957, alpha: 1.0)
+if let gradient = NSGradient(starting: bottomColor, ending: topColor) {
+    gradient.draw(in: fullRect, angle: 90)
+} else {
+    topColor.setFill()
+    fullRect.fill()
 }
 
-// Soft inner white card with subtle drop shadow (Vivaldi-style)
-let inset: CGFloat = 18
-let cardRect = NSRect(x: inset, y: inset, width: widthPt - inset * 2, height: heightPt - inset * 2)
-let cardPath = NSBezierPath(roundedRect: cardRect, xRadius: 12, yRadius: 12)
+// Title: centered near the top.
+let titleStyle = NSMutableParagraphStyle()
+titleStyle.alignment = .center
+let titleAttrs: [NSAttributedString.Key: Any] = [
+    .font: NSFont.systemFont(ofSize: 24, weight: .semibold),
+    .foregroundColor: NSColor(srgbRed: 0.075, green: 0.075, blue: 0.085, alpha: 1.0),
+    .paragraphStyle: titleStyle,
+]
+let title = "Drag Draftback to Applications" as NSString
+title.draw(
+    in: NSRect(x: 0, y: heightPt - 104, width: widthPt, height: 36),
+    withAttributes: titleAttrs
+)
 
-NSGraphicsContext.saveGraphicsState()
-let shadow = NSShadow()
-shadow.shadowColor = NSColor.black.withAlphaComponent(0.18)
-shadow.shadowOffset = NSSize(width: 0, height: -2)
-shadow.shadowBlurRadius = 12
-shadow.set()
-NSColor.white.setFill()
-cardPath.fill()
-NSGraphicsContext.restoreGraphicsState()
-
-// Center drag arrow (between Draftback.app at x=185 and Applications at x=475)
-let arrowY: CGFloat = 212
-let arrowColor = NSColor(srgbRed: 0.62, green: 0.67, blue: 0.74, alpha: 0.90)
+// Blue drag arrow between the app icon (x=170) and Applications (x=490).
+let arrowCenterTop: CGFloat = 205
+let arrowY = heightPt - arrowCenterTop
+let arrowColor = NSColor(srgbRed: 0.075, green: 0.42, blue: 0.98, alpha: 1.0)
 let arrowPath = NSBezierPath()
 arrowPath.lineCapStyle = .round
 arrowPath.lineJoinStyle = .round
-arrowPath.lineWidth = 3.5
-arrowPath.move(to: NSPoint(x: 300, y: arrowY))
-arrowPath.line(to: NSPoint(x: 358, y: arrowY))
-arrowPath.move(to: NSPoint(x: 344, y: arrowY + 12))
-arrowPath.line(to: NSPoint(x: 360, y: arrowY))
-arrowPath.line(to: NSPoint(x: 344, y: arrowY - 12))
+arrowPath.lineWidth = 7.5
+arrowPath.move(to: NSPoint(x: 272, y: arrowY))
+arrowPath.line(to: NSPoint(x: 384, y: arrowY))
+arrowPath.move(to: NSPoint(x: 362, y: arrowY + 16))
+arrowPath.line(to: NSPoint(x: 390, y: arrowY))
+arrowPath.line(to: NSPoint(x: 362, y: arrowY - 16))
 arrowColor.setStroke()
 arrowPath.stroke()
-
-// Subtle caption inside bottom of white card
-let centerStyle = NSMutableParagraphStyle()
-centerStyle.alignment = .center
-let footAttrs: [NSAttributedString.Key: Any] = [
-    .font: NSFont.systemFont(ofSize: 12, weight: .medium),
-    .foregroundColor: NSColor(srgbRed: 0.45, green: 0.49, blue: 0.56, alpha: 1.0),
-    .paragraphStyle: centerStyle,
-]
-let caption = "Drag Draftback v\(version) to Applications to install" as NSString
-caption.draw(in: NSRect(x: inset, y: inset + 16, width: widthPt - inset * 2, height: 18), withAttributes: footAttrs)
 
 NSGraphicsContext.restoreGraphicsState()
 
