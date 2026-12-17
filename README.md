@@ -59,10 +59,11 @@ flowchart LR
 
 ```sh
 brew tap sonnguyen2000-github/tap
+brew trust --cask sonnguyen2000-github/tap/draftback
 brew install --cask draftback
 ```
 
-> Homebrew automatically clears `com.apple.quarantine` after install, so macOS Gatekeeper will not block launching `Draftback.app`. You only need to grant **Accessibility** and **Input Monitoring** in *System Settings → Privacy & Security* during onboarding.
+> `brew trust` marks the third-party cask as trusted on modern Homebrew, and `postflight` automatically clears `com.apple.quarantine` after install so macOS Gatekeeper will not block launching `Draftback.app`. You only need to grant **Accessibility** and **Input Monitoring** in *System Settings → Privacy & Security* during onboarding.
 
 Or download the `.dmg` manually from [GitHub Releases](https://github.com/sonnguyen2000-github/draftback/releases/latest).
 

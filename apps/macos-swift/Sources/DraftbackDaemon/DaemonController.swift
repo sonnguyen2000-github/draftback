@@ -350,6 +350,12 @@ final class DaemonController {
         /usr/bin/security delete-generic-password -s "com.draftback.daemon" -a "db-encryption-key" 2>/dev/null || true
         /usr/bin/tccutil reset Accessibility "$1" 2>/dev/null || true
         /usr/bin/tccutil reset ListenEvent "$1" 2>/dev/null || true
+        for BREW in /opt/homebrew/bin/brew /usr/local/bin/brew; do
+          if [ -x "$BREW" ] && "$BREW" list --cask draftback >/dev/null 2>&1; then
+            "$BREW" uninstall --cask --force draftback >/dev/null 2>&1 || true
+          fi
+        done
+        rm -rf /opt/homebrew/Caskroom/draftback /usr/local/Caskroom/draftback
         if [ -n "$2" ] && [ -d "$2" ]; then
           rm -rf "$2"
         fi
