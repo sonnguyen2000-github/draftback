@@ -2,17 +2,27 @@ import AppKit
 import CoreImage
 import SwiftUI
 
+private enum SupportQRMethod: String, CaseIterable, Identifiable {
+    case vietQR = "VietQR (Vietnam)"
+    case paypal = "PayPal QR"
+
+    var id: String { rawValue }
+}
+
 struct SupportView: View {
     let onClose: () -> Void
 
     @State private var copiedAccount = false
+    @State private var qrMethod: SupportQRMethod = .vietQR
 
     private static let paypalURL = URL(string: "https://paypal.me/nsonnh")!
+    private static let paypalPayload = "https://paypal.me/nsonnh"
     private static let accountNumber = "19071652424010"
     private static let vietQRPayload = "00020101021138580010A000000727012800069704070114190716524240100208QRIBFTTA5204601153037045802VN5903TCB6005Hanoi6304d9df"
 
     private var qrImage: NSImage? {
-        Self.makeQRImage(from: Self.vietQRPayload)
+        let payload = qrMethod == .vietQR ? Self.vietQRPayload : Self.paypalPayload
+        return Self.makeQRImage(from: payload)
     }
 
     var body: some View {
@@ -50,12 +60,20 @@ struct SupportView: View {
 
             HStack {
                 Rectangle().fill(.separator).frame(height: 1)
-                Text("or VietQR · Techcombank")
+                Text("or scan QR")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .fixedSize()
                 Rectangle().fill(.separator).frame(height: 1)
             }
+
+            Picker("QR type", selection: $qrMethod) {
+                ForEach(SupportQRMethod.allCases) { method in
+                    Text(method.rawValue).tag(method)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
 
             if let qrImage {
                 Image(nsImage: qrImage)
@@ -70,32 +88,57 @@ struct SupportView: View {
                     )
             }
 
-            VStack(spacing: 2) {
-                Text("NGUYEN HONG SON")
-                    .font(.system(size: 13, weight: .semibold))
-                Text("Techcombank · 1907 1652 4240 10")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-            }
+            if qrMethod == .vietQR {
+                VStack(spacing: 2) {
+                    Text("NGUYEN HONG SON")
+                        .font(.system(size: 13, weight: .semibold))
+                    Text("Techcombank · 1907 1652 4240 10")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                }
 
-            HStack(spacing: 8) {
-                Button(copiedAccount ? "Copied!" : "Copy Account Number") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(Self.accountNumber, forType: .string)
-                    copiedAccount = true
-                    Task { @MainActor in
-                        try? await Task.sleep(for: .seconds(1.5))
-                        copiedAccount = false
+                HStack(spacing: 8) {
+                    Button(copiedAccount ? "Copied!" : "Copy Account Number") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(Self.accountNumber, forType: .string)
+                        copiedAccount = true
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .seconds(1.5))
+                            copiedAccount = false
+                        }
+                    }
+                    Button("PayPal.Me") {
+                        NSWorkspace.shared.open(Self.paypalURL)
+                    }
+                    Button("Close") {
+                        onClose()
                     }
                 }
-                Button("PayPal.Me") {
-                    NSWorkspace.shared.open(Self.paypalURL)
+                .controlSize(.small)
+            } else {
+                VStack(spacing: 2) {
+                    Text("PayPal · nsonnh")
+                        .font(.system(size: 13, weight: .semibold))
+                    Text("Scan with camera or PayPal app to open paypal.me/nsonnh")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
                 }
-                Button("Close") {
-                    onClose()
+
+                HStack(spacing: 8) {
+                    Button("Open PayPal.Me") {
+                        NSWorkspace.shared.open(Self.paypalURL)
+                    }
+                    Button("Copy Link") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(Self.paypalPayload, forType: .string)
+                    }
+                    Button("Close") {
+                        onClose()
+                    }
                 }
+                .controlSize(.small)
             }
-            .controlSize(.small)
         }
         .padding(22)
         .frame(width: 350)

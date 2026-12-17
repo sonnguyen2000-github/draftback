@@ -168,3 +168,7 @@
 31. **Donation support: PayPal + VietQR (`v0.1.3`)**
     - *Details*: Added [SupportView.swift](file:///Volumes/T7/draftback/apps/macos-swift/Sources/DraftbackUI/SupportView.swift) and **About → ☕ Support Draftback** button opening a sheet with PayPal link (`https://paypal.me/nsonnh`) and offline-generated VietQR (Techcombank · NGUYEN HONG SON · `1907 1652 4240 10`, payload decoded from the bank QR) plus Copy Account Number. Updated README with PayPal badge/section and VietQR image (`docs/assets/vietqr.png`), added `.github/FUNDING.yml` custom PayPal link. No network requests from the app unless the user clicks PayPal.
     - *Release*: Built signed `Draftback-v0.1.3-macos-arm64.dmg`, published GitHub Release `v0.1.3`, updated Homebrew tap cask to `0.1.3`.
+
+
+32. **PayPal QR in Support sheet + README (`v0.1.4`)**
+    - *Details*: Support sheet now has a QR switcher: **VietQR (Vietnam)** and **PayPal QR** (offline QR encoding `https://paypal.me/nsonnh`, plus Open PayPal.Me / Copy Link). Generated `docs/assets/paypal-qr.png` (verified decodes to `https://paypal.me/nsonnh`) and added a two-column QR table (PayPal QR + VietQR) in README Support section. Published signed `v0.1.4` + tap cask `0.1.4`.

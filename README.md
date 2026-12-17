@@ -77,9 +77,10 @@ Draftback is free and open source. If it saves your unsaved text, consider buyin
 - **PayPal (international)**: [paypal.me/nsonnh](https://paypal.me/nsonnh)
 - **VietQR — Techcombank (Vietnam)**: **NGUYEN HONG SON** · `1907 1652 4240 10`
 
-<p align="center">
-  <img src="docs/assets/vietqr.png" alt="VietQR — NGUYEN HONG SON — Techcombank 1907 1652 4240 10" width="220" />
-</p>
+| PayPal QR (international) | VietQR (Vietnam) |
+| :---: | :---: |
+| <img src="docs/assets/paypal-qr.png" alt="PayPal QR — paypal.me/nsonnh" width="200" /> | <img src="docs/assets/vietqr.png" alt="VietQR — NGUYEN HONG SON — Techcombank 1907 1652 4240 10" width="200" /> |
+| Scan with camera or PayPal app | Scan with any Vietnamese bank app |
 
 You can also open **About → Support Draftback** inside the app for the same PayPal button, VietQR code, and one-click account number copy.
 
