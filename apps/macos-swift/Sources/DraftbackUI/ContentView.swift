@@ -371,6 +371,32 @@ struct ContentView: View {
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 11)
+
+                Divider()
+
+                HStack(spacing: 12) {
+                    Image(systemName: "arrow.triangle.2.circlepath")
+                        .font(.system(size: 18))
+                        .foregroundStyle(.blue)
+                        .frame(width: 26)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Auto-update in background")
+                            .font(.system(size: 13, weight: .medium))
+                        Text("Install & restart automatically when a newer version is available.")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer()
+                    Toggle("", isOn: $model.settings.auto_update)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .onChange(of: model.settings.auto_update) { _, _ in
+                            model.saveSettings()
+                        }
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 11)
             }
             .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 10))
             .frame(maxWidth: 520)

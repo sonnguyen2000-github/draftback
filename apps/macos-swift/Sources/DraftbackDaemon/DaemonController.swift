@@ -81,7 +81,8 @@ final class DaemonController {
             self?.relaunchApp()
         }
         updateChecker.autoUpdateEnabled = { [weak self] in
-            self?.currentAutoUpdateEnabled ?? false
+            guard let self else { return false }
+            return !self.needsOnboarding && self.currentAutoUpdateEnabled
         }
     }
 
@@ -315,6 +316,7 @@ final class DaemonController {
             defaults.removeObject(forKey: Self.onboardingStepKey)
             onboardingStep = 0
             needsOnboarding = false
+            updateChecker.considerAutoInstall()
             return encodeResponse(["ok": true])
 
         case "trim_memory":

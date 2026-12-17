@@ -155,3 +155,7 @@
 
 28. **Re-baseline to `v0.1.0` + `v0.1.1` update target (with auto-update toggle)**
     - *Details*: Re-baselined current feature-complete code (stable-signed build, GitHub redirect update check with cache-buster, hybrid silent updater with progress/cleanup, auto-update toggle) to `v0.1.0`; deleted old releases/tags and republished only `v0.1.0` and `v0.1.1`. Rebuilt both DMGs signed with stable Apple Development identity, updated Homebrew tap to `0.1.1`, reset local app/data/Keychain/TCC fresh, and installed brew-managed `0.1.0` for update testing against `v0.1.1`.
+
+
+29. **Auto-update toggle in Onboarding permissions step**
+    - *Details*: Added the same `auto_update` switch to Onboarding Step 3 (Permissions) with description "Install & restart automatically when a newer version is available", persisted via `settings.json`. Auto-install is deferred while onboarding is incomplete (`autoUpdateEnabled` closure returns false when `needsOnboarding` is true) and triggered right after `complete_onboarding` if the toggle was enabled and an update is pending. Rebuilt and re-uploaded signed `v0.1.0` baseline and `v0.1.1` update target, refreshed tap sha256, and reinstalled fresh brew `0.1.0` locally.
