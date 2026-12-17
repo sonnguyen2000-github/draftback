@@ -35,10 +35,12 @@ final class DaemonController {
 
     var needsOnboarding: Bool
     var onboardingStep: Int = 0
+    let updateChecker = UpdateChecker()
 
     var onStatusChange: ((Bool) -> Void)?
     var onDockPolicyChange: ((Bool) -> Void)?
     var onOpenAtLoginChange: ((Bool) -> Void)?
+    var onUpdateChange: ((UpdateInfo) -> Void)?
     var onOpenUI: ((String) -> Void)?
     var onTerminateUI: (() -> Void)?
     var onQuitApp: (() -> Void)?
@@ -70,6 +72,21 @@ final class DaemonController {
         if !needsOnboarding || onboardingStep >= 2 {
             startEngine()
         }
+        updateChecker.onChange = { [weak self] info in
+            self?.onUpdateChange?(info)
+        }
+    }
+
+    func startUpdateChecks() {
+        updateChecker.start()
+    }
+
+    @discardableResult
+    func openUpdate() -> Bool {
+        guard let urlStr = updateChecker.info.releaseURL, let url = URL(string: urlStr) else {
+            return false
+        }
+        return NSWorkspace.shared.open(url)
     }
 
     isolated deinit {
@@ -154,11 +171,19 @@ final class DaemonController {
                 "status_json": statusJSON,
                 "stats_json": statsJSON,
                 "revision": rev,
-            ])
+            ].merging(updateStateFields()) { _, new in new })
 
         case "poll_revision":
             let rev = engine.map { draftback_poll_revision($0) } ?? 0
-            return encodeResponse(["ok": true, "revision": rev])
+            return encodeResponse(["ok": true, "revision": rev].merging(updateStateFields()) { _, new in new })
+
+        case "check_for_update":
+            updateChecker.checkNow()
+            return encodeResponse(["ok": true].merging(updateStateFields()) { _, new in new })
+
+        case "open_update":
+            let opened = openUpdate()
+            return encodeResponse(["ok": opened])
 
         case "search_drafts":
             guard let engine else {
@@ -371,6 +396,18 @@ final class DaemonController {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
             NSApp.terminate(nil)
         }
+    }
+
+    private func updateStateFields() -> [String: Any] {
+        let info = updateChecker.info
+        return [
+            "current_version": info.currentVersion,
+            "update_available": info.updateAvailable,
+            "latest_version": info.latestVersion ?? "",
+            "release_url": info.releaseURL ?? "",
+            "update_checking": info.isChecking,
+            "update_error": info.lastError ?? "",
+        ]
     }
 
     private func encodeResponse(_ dict: [String: Any]) -> Data {

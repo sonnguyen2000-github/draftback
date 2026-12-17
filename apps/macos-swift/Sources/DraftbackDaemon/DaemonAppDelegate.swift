@@ -18,6 +18,7 @@ final class DaemonAppDelegate: NSObject, NSApplicationDelegate {
     private var ipcServer: IPCServer?
     private var statusItem: NSStatusItem!
     private var pauseMenuItem: NSMenuItem!
+    private var updateMenuItem: NSMenuItem!
     private var trayMenu: NSMenu!
     private var uiProcess: Process?
     private var uiTab: String = "drafts"
@@ -45,6 +46,9 @@ final class DaemonAppDelegate: NSObject, NSApplicationDelegate {
         controller.onOpenAtLoginChange = { [weak self] enabled in
             self?.applyOpenAtLogin(enabled: enabled)
         }
+        controller.onUpdateChange = { [weak self] info in
+            self?.syncUpdateState(info)
+        }
         controller.onOpenUI = { [weak self] tab in
             self?.openUI(tab: tab)
         }
@@ -70,6 +74,8 @@ final class DaemonAppDelegate: NSObject, NSApplicationDelegate {
         applyDockPolicy(showDock: controller.needsOnboarding ? true : controller.currentShowDockIcon)
         setupTray()
         syncTrayStatus(paused: controller.currentPaused)
+        syncUpdateState(controller.updateChecker.info)
+        controller.startUpdateChecks()
         setupInputSourceObserver()
         registerGlobalShortcut()
 
@@ -167,6 +173,15 @@ final class DaemonAppDelegate: NSObject, NSApplicationDelegate {
         }
 
         let menu = NSMenu()
+        let updateItem = NSMenuItem(
+            title: "Update Available",
+            action: #selector(menuOpenUpdate),
+            keyEquivalent: ""
+        )
+        updateItem.target = self
+        updateItem.isHidden = true
+        updateMenuItem = updateItem
+
         let openItem = NSMenuItem(
             title: "Open Quick Search (Cmd+Shift+D)",
             action: #selector(menuOpenSearch),
@@ -203,6 +218,7 @@ final class DaemonAppDelegate: NSObject, NSApplicationDelegate {
         )
         quitItem.target = self
 
+        menu.addItem(updateItem)
         menu.addItem(openItem)
         menu.addItem(pauseMenuItem)
         menu.addItem(settingsItem)
@@ -225,6 +241,22 @@ final class DaemonAppDelegate: NSObject, NSApplicationDelegate {
         )
         result.append(NSAttributedString(string: text, attributes: [.font: font]))
         return result
+    }
+
+    private func syncUpdateState(_ info: UpdateInfo) {
+        guard let item = updateMenuItem else { return }
+        if info.updateAvailable, let latest = info.latestVersion {
+            let title = "Update Available — v\(latest)"
+            let font = NSFont.menuFont(ofSize: 0)
+            let bold = NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask)
+            item.attributedTitle = NSAttributedString(
+                string: "⤓ \(title)",
+                attributes: [.font: bold, .foregroundColor: NSColor.controlAccentColor]
+            )
+            item.isHidden = false
+        } else {
+            item.isHidden = true
+        }
     }
 
     private func syncTrayStatus(paused: Bool) {
@@ -277,6 +309,10 @@ final class DaemonAppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func menuOpenAbout() {
         openUI(tab: "about")
+    }
+
+    @objc private func menuOpenUpdate() {
+        controller.openUpdate()
     }
 
     @objc private func menuQuit() {

@@ -32,7 +32,8 @@
 | [crates/app/src/main.rs](file:///Volumes/T7/draftback/crates/app/src/main.rs) | Menu bar tray, `Cmd+Shift+D` hotkey, background capture daemon, IPC commands |
 | [crates/app/ui/index.html](file:///Volumes/T7/draftback/crates/app/ui/index.html) | Spotlight-style quick-search UI + Telex/VNI/Raw toggle + keyboard navigation |
 | [crates/ffi/src/lib.rs](file:///Volumes/T7/draftback/crates/ffi/src/lib.rs) | C-ABI static library (`draftback-ffi`) exposing core + macOS capture engine to native UIs |
-| [apps/macos-swift/Package.swift](file:///Volumes/T7/draftback/apps/macos-swift/Package.swift) | 2-process native macOS app: `Draftback` AppKit daemon (`DraftbackDaemon`, linking `libdraftback_ffi.a`, 0 SwiftUI) + on-demand `Contents/Helpers/DraftbackUI` SwiftUI helper over `ipc.sock` |
+| [apps/macos-swift/Package.swift](file:///Volumes/T7/draftback/apps/macos-swift/Package.swift) | 2-process native macOS app: `Draftback` AppKit daemon (`DraftbackDaemon`, linking `libdraftback_ffi.a`, 0 SwiftUI) + on-demand `Contents/Helpers/DraftbackUI.app` SwiftUI helper over `ipc.sock` |
+| [apps/macos-swift/Sources/DraftbackDaemon/UpdateChecker.swift](file:///Volumes/T7/draftback/apps/macos-swift/Sources/DraftbackDaemon/UpdateChecker.swift) | Background GitHub Releases auto-update check (launch + 6h interval, semver compare, cached last result) feeding menu bar update CTA and Settings update banner |
 | [scripts/build-macos-release.sh](file:///Volumes/T7/draftback/scripts/build-macos-release.sh) | Builds signed `Draftback.app`, styled `Draftback-v<ver>-macos-<arch>.dmg` (`dmgbuild`), and `.sha256` |
 
 ## Roadmap & Status

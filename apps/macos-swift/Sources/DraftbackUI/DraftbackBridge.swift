@@ -173,6 +173,13 @@ final class DraftbackModel {
     var settingsHint: String = ""
     var toastMessage: String?
 
+    var currentVersion: String = "0.1.4"
+    var updateAvailable: Bool = false
+    var latestVersion: String = ""
+    var releaseURL: String = ""
+    var updateChecking: Bool = false
+    var updateError: String = ""
+
     private var permissionPollTick: Int = 0
     private var lastAppliedTheme: ThemePreference?
 
@@ -193,8 +200,30 @@ final class DraftbackModel {
         pollTimer?.invalidate()
     }
 
+    private func applyUpdateFields(_ res: [String: Any]) {
+        if let version = res["current_version"] as? String, !version.isEmpty {
+            currentVersion = version
+        }
+        if let available = res["update_available"] as? Bool {
+            updateAvailable = available
+        }
+        if let latest = res["latest_version"] as? String {
+            latestVersion = latest
+        }
+        if let url = res["release_url"] as? String {
+            releaseURL = url
+        }
+        if let checking = res["update_checking"] as? Bool {
+            updateChecking = checking
+        }
+        if let error = res["update_error"] as? String {
+            updateError = error
+        }
+    }
+
     private func refreshStateFromDaemon() {
         guard let res = client.call("get_state") else { return }
+        applyUpdateFields(res)
         engineStarted = (res["engine_started"] as? Bool) ?? engineStarted
         needsOnboarding = (res["needs_onboarding"] as? Bool) ?? needsOnboarding
         onboardingStep = (res["onboarding_step"] as? Int) ?? onboardingStep
@@ -249,8 +278,9 @@ final class DraftbackModel {
     }
 
     private func checkRevision() {
-        guard engineStarted, let res = client.call("poll_revision"),
-              let revNum = res["revision"] as? NSNumber else { return }
+        guard let res = client.call("poll_revision") else { return }
+        applyUpdateFields(res)
+        guard engineStarted, let revNum = res["revision"] as? NSNumber else { return }
         let rev = revNum.uint64Value
         if rev != lastRevision {
             lastRevision = rev
@@ -380,6 +410,16 @@ final class DraftbackModel {
         refreshStateFromDaemon()
     }
 
+    func checkForUpdate() {
+        updateChecking = true
+        updateError = ""
+        _ = client.call("check_for_update")
+    }
+
+    func openUpdate() {
+        _ = client.call("open_update")
+    }
+
     func uninstallCompletely() {
         _ = client.call("uninstall")
         NSApp.terminate(nil)
@@ -405,7 +445,7 @@ final class DraftbackModel {
 
     func copyDiagnostics() {
         let diag = [
-            "app: draftback v0.1.3 (macOS)",
+            "app: draftback v\(currentVersion) (macOS)",
             "os: macOS \(ProcessInfo.processInfo.operatingSystemVersionString)",
             "accessibility: \(status.accessibility)",
             "input_monitoring: \(status.input_monitoring)",

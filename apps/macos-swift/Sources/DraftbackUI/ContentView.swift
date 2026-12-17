@@ -646,8 +646,36 @@ struct ContentView: View {
         }
     }
 
+    private var updateBanner: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "arrow.up.circle.fill")
+                .font(.system(size: 20))
+                .foregroundStyle(.white, .blue)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Update available: v\(model.latestVersion)")
+                    .font(.system(size: 12.5, weight: .semibold))
+                Text("You're on v\(model.currentVersion). Download the latest release from GitHub.")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button("Update Now") {
+                model.openUpdate()
+            }
+            .buttonStyle(.borderedProminent)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(.blue.opacity(0.08))
+    }
+
     private var settingsView: some View {
         VStack(spacing: 0) {
+            if model.updateAvailable {
+                updateBanner
+                Divider()
+            }
+
             Form {
                 Section("Appearance") {
                     Picker("Theme", selection: $model.settings.theme) {
@@ -729,6 +757,45 @@ struct ContentView: View {
                     .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
                 }
+
+                Section("Updates") {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Current version: v\(model.currentVersion)")
+                            if model.updateAvailable {
+                                Text("New version available: v\(model.latestVersion)")
+                                    .foregroundStyle(.blue)
+                            } else if model.updateChecking {
+                                Text("Checking for updates…")
+                                    .foregroundStyle(.secondary)
+                            } else if !model.updateError.isEmpty {
+                                Text("Update check failed: \(model.updateError)")
+                                    .foregroundStyle(.secondary)
+                            } else if model.latestVersion.isEmpty {
+                                Text("Not checked yet")
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                Text("You're up to date")
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .font(.system(size: 12))
+                        Spacer()
+                        if model.updateAvailable {
+                            Button("Update to v\(model.latestVersion)") {
+                                model.openUpdate()
+                            }
+                            .buttonStyle(.borderedProminent)
+                        }
+                        Button(model.updateChecking ? "Checking…" : "Check for Updates") {
+                            model.checkForUpdate()
+                        }
+                        .disabled(model.updateChecking)
+                    }
+                    Text("Checks GitHub Releases for new versions. No draft data is sent.")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
             }
             .formStyle(.grouped)
 
@@ -798,7 +865,7 @@ struct ContentView: View {
             HStack(spacing: 8) {
                 Text("draftback")
                     .font(.system(size: 18, weight: .semibold))
-                Text("v0.1.3")
+                Text("v\(model.currentVersion)")
                     .font(.system(size: 11, weight: .medium))
                     .padding(.horizontal, 8)
                     .padding(.vertical, 2)
@@ -814,7 +881,7 @@ struct ContentView: View {
                 Divider()
                 aboutRow("Copyright", "© 2026 · MIT License")
                 Divider()
-                aboutRow("Security", "SQLCipher AES-256 · OS Keychain · Zero network calls")
+                aboutRow("Security", "SQLCipher AES-256 · OS Keychain · Drafts stay on device")
             }
             .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 10))
             .overlay(
@@ -835,7 +902,7 @@ struct ContentView: View {
                 Button("Report a Bug") {
                     let body = """
                     ### Environment
-                    - draftback: v0.1.3 (macOS)
+                    - draftback: v\(model.currentVersion) (macOS)
                     - OS: macOS \(ProcessInfo.processInfo.operatingSystemVersionString)
                     """
                     let encodedTitle = "[Bug]: ".addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
