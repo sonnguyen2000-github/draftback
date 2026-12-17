@@ -8,6 +8,7 @@
 [![Storage](https://img.shields.io/badge/Storage-SQLCipher%20%2B%20FTS5-green)](https://www.zetetic.net/sqlcipher/)
 [![Local](https://img.shields.io/badge/Drafts-100%25%20Local-brightgreen)](#privacy--security)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![PayPal](https://img.shields.io/badge/Donate-PayPal-00457C?logo=paypal&logoColor=white)](https://paypal.me/nsonnh)
 
 ---
 
@@ -66,6 +67,21 @@ brew install --cask draftback
 > `brew trust` marks the third-party cask as trusted on modern Homebrew, and `postflight` automatically clears `com.apple.quarantine` after install so macOS Gatekeeper will not block launching `Draftback.app`. You only need to grant **Accessibility** and **Input Monitoring** in *System Settings → Privacy & Security* during onboarding.
 
 Or download the `.dmg` manually from [GitHub Releases](https://github.com/sonnguyen2000-github/draftback/releases/latest).
+
+---
+
+## Support Draftback
+
+Draftback is free and open source. If it saves your unsaved text, consider buying me a coffee ☕
+
+- **PayPal (international)**: [paypal.me/nsonnh](https://paypal.me/nsonnh)
+- **VietQR — Techcombank (Vietnam)**: **NGUYEN HONG SON** · `1907 1652 4240 10`
+
+<p align="center">
+  <img src="docs/assets/vietqr.png" alt="VietQR — NGUYEN HONG SON — Techcombank 1907 1652 4240 10" width="220" />
+</p>
+
+You can also open **About → Support Draftback** inside the app for the same PayPal button, VietQR code, and one-click account number copy.
 
 ---
 

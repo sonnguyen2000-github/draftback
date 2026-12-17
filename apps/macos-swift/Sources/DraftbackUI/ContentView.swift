@@ -7,6 +7,7 @@ struct ContentView: View {
 
     @State private var clearArmed = false
     @State private var uninstallArmed = false
+    @State private var showSupport = false
     @State private var numberSaveTask: Task<Void, Never>?
     @FocusState private var searchFocused: Bool
 
@@ -961,6 +962,14 @@ struct ContentView: View {
             .padding(.horizontal, 28)
 
             HStack(spacing: 10) {
+                Button {
+                    showSupport = true
+                } label: {
+                    Label("Support Draftback", systemImage: "cup.and.saucer.fill")
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.orange)
+
                 Button("GitHub Repo") {
                     if let url = URL(string: "https://github.com/sonnguyen2000-github/draftback") {
                         NSWorkspace.shared.open(url)
@@ -981,12 +990,14 @@ struct ContentView: View {
                         NSWorkspace.shared.open(url)
                     }
                 }
-                .buttonStyle(.borderedProminent)
             }
 
             Spacer(minLength: 4)
         }
         .padding(.horizontal, 16)
+        .sheet(isPresented: $showSupport) {
+            SupportView(onClose: { showSupport = false })
+        }
     }
 
     private func aboutRow(_ key: String, _ val: String) -> some View {

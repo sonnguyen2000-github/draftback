@@ -163,3 +163,8 @@
 
 30. **Menu bar icon opens menu only; explicit `Open Draftback` CTA (`v0.1.2`)**
     - *Change*: Clicking the menu bar icon (left or right click) now only opens the status item menu instead of toggling the app window. Renamed the top CTA to **Open Draftback (Cmd+Shift+D)** which calls `openUI(tab: nil)` — launches the UI window if closed, or activates/focuses the existing window in-place without switching tabs. Settings/About menu items still open their respective tabs; global `Cmd+Shift+D` hotkey keeps toggle behavior. Published signed `v0.1.2` + updated Homebrew tap cask.
+
+
+31. **Donation support: PayPal + VietQR (`v0.1.3`)**
+    - *Details*: Added [SupportView.swift](file:///Volumes/T7/draftback/apps/macos-swift/Sources/DraftbackUI/SupportView.swift) and **About → ☕ Support Draftback** button opening a sheet with PayPal link (`https://paypal.me/nsonnh`) and offline-generated VietQR (Techcombank · NGUYEN HONG SON · `1907 1652 4240 10`, payload decoded from the bank QR) plus Copy Account Number. Updated README with PayPal badge/section and VietQR image (`docs/assets/vietqr.png`), added `.github/FUNDING.yml` custom PayPal link. No network requests from the app unless the user clicks PayPal.
+    - *Release*: Built signed `Draftback-v0.1.3-macos-arm64.dmg`, published GitHub Release `v0.1.3`, updated Homebrew tap cask to `0.1.3`.
