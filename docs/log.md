@@ -159,3 +159,7 @@
 
 29. **Auto-update toggle in Onboarding permissions step**
     - *Details*: Added the same `auto_update` switch to Onboarding Step 3 (Permissions) with description "Install & restart automatically when a newer version is available", persisted via `settings.json`. Auto-install is deferred while onboarding is incomplete (`autoUpdateEnabled` closure returns false when `needsOnboarding` is true) and triggered right after `complete_onboarding` if the toggle was enabled and an update is pending. Rebuilt and re-uploaded signed `v0.1.0` baseline and `v0.1.1` update target, refreshed tap sha256, and reinstalled fresh brew `0.1.0` locally.
+
+
+30. **Menu bar icon opens menu only; explicit `Open Draftback` CTA (`v0.1.2`)**
+    - *Change*: Clicking the menu bar icon (left or right click) now only opens the status item menu instead of toggling the app window. Renamed the top CTA to **Open Draftback (Cmd+Shift+D)** which calls `openUI(tab: nil)` — launches the UI window if closed, or activates/focuses the existing window in-place without switching tabs. Settings/About menu items still open their respective tabs; global `Cmd+Shift+D` hotkey keeps toggle behavior. Published signed `v0.1.2` + updated Homebrew tap cask.

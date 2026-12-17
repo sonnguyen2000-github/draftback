@@ -183,8 +183,8 @@ final class DaemonAppDelegate: NSObject, NSApplicationDelegate {
         updateMenuItem = updateItem
 
         let openItem = NSMenuItem(
-            title: "Open Quick Search (Cmd+Shift+D)",
-            action: #selector(menuOpenSearch),
+            title: "Open Draftback (Cmd+Shift+D)",
+            action: #selector(menuOpenApp),
             keyEquivalent: ""
         )
         openItem.target = self
@@ -221,8 +221,10 @@ final class DaemonAppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(updateItem)
         menu.addItem(openItem)
         menu.addItem(pauseMenuItem)
+        menu.addItem(.separator())
         menu.addItem(settingsItem)
         menu.addItem(aboutItem)
+        menu.addItem(.separator())
         menu.addItem(quitItem)
         trayMenu = menu
     }
@@ -291,21 +293,19 @@ final class DaemonAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func handleTrayClick(_ sender: NSStatusBarButton) {
-        guard let event = NSApp.currentEvent else {
-            toggleUI()
-            return
-        }
-        if event.type == .rightMouseUp || event.modifierFlags.contains(.control) {
-            statusItem.menu = trayMenu
-            statusItem.button?.performClick(nil)
-            statusItem.menu = nil
-        } else {
-            toggleUI()
-        }
+        // Left and right click both open the menu; opening/focusing the app
+        // window is handled explicitly by the "Open Draftback" menu item.
+        statusItem.menu = trayMenu
+        statusItem.button?.performClick(nil)
+        statusItem.menu = nil
     }
 
     @objc private func menuOpenSearch() {
         openUI(tab: "drafts")
+    }
+
+    @objc private func menuOpenApp() {
+        openUI(tab: nil)
     }
 
     @objc private func menuTogglePause() {
