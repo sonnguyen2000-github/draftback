@@ -543,11 +543,20 @@ impl DraftStore {
         if expired_deleted > 0 || cap_deleted > 0 {
             let _ = self.conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
         }
+        self.trim_memory();
 
         Ok(PruneStats {
             expired_deleted,
             cap_deleted,
         })
+    }
+
+    /// Releases unused SQLite page cache memory and truncates the WAL file.
+    pub fn trim_memory(&self) {
+        let _ = self.conn.execute_batch(
+            "PRAGMA wal_checkpoint(TRUNCATE);
+             PRAGMA shrink_memory;",
+        );
     }
 
     /// Returns the most recently updated drafts, newest first.

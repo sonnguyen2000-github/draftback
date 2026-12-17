@@ -26,5 +26,6 @@ char *draftback_prune_now_json(const DraftbackEngine *engine);
 size_t draftback_clear_all(const DraftbackEngine *engine);
 bool draftback_request_accessibility(void);
 void draftback_set_input_source(const DraftbackEngine *engine, const char *input_source_id);
+void draftback_trim_memory(const DraftbackEngine *engine);
 
 #endif

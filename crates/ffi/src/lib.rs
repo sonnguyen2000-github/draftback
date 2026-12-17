@@ -137,9 +137,16 @@ fn cstr_to_str<'a>(ptr: *const c_char) -> &'a str {
 #[cfg(target_os = "macos")]
 fn wait_for_next_poll(
     tap: Option<&draftback_macos::KeystrokeTapHandle>,
+    idle_ms: u64,
     active: bool,
 ) -> Vec<draftback_macos::HardwareKeyEvent> {
-    let max_wait = Duration::from_millis(if active { 40 } else { 150 });
+    let max_wait = Duration::from_millis(if active {
+        50
+    } else if idle_ms < 3_000 {
+        200
+    } else {
+        500
+    });
     let min_coalesce = Duration::from_millis(35);
 
     let Some(tap) = tap else {
@@ -415,9 +422,9 @@ fn spawn_capture_loop(
                     last_prune_ms = flush_now_ms;
                 }
 
-                let active = debouncer.is_dirty()
-                    || flush_now_ms.saturating_sub(last_activity_ms) < 1000;
-                pending_keys = wait_for_next_poll(tap_handle.as_ref(), active);
+                let idle_ms = flush_now_ms.saturating_sub(last_activity_ms);
+                let active = debouncer.is_dirty() || idle_ms < 1000;
+                pending_keys = wait_for_next_poll(tap_handle.as_ref(), idle_ms, active);
             }
         })
         .ok()
@@ -603,6 +610,19 @@ pub extern "C" fn draftback_get_storage_stats_json(engine: *const DraftbackEngin
     }
     let eng = unsafe { &*engine };
     to_json_c_string(&build_storage_stats_dto(eng))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn draftback_trim_memory(engine: *const DraftbackEngine) {
+    if engine.is_null() {
+        return;
+    }
+    let eng = unsafe { &*engine };
+    if let Ok(guard) = eng.store.lock()
+        && let Some(s) = guard.as_ref()
+    {
+        s.trim_memory();
+    }
 }
 
 #[unsafe(no_mangle)]

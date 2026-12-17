@@ -1,6 +1,7 @@
 import AppKit
 import CDraftbackFFI
 import CoreGraphics
+import Darwin
 import Foundation
 import Observation
 
@@ -179,6 +180,7 @@ final class DraftbackModel {
     var onEngineStarted: (() -> Void)?
     private var permissionPollTick: Int = 0
     private var lastAppliedOpenAtLogin: Bool?
+    private var lastAppliedTheme: ThemePreference?
     private static let onboardingKey = "draftback.onboardingCompleted"
     private static let onboardingStepKey = "draftback.onboardingStep"
 
@@ -241,10 +243,20 @@ final class DraftbackModel {
     func setWindowVisible(_ visible: Bool) {
         pollTimer?.invalidate()
         pollTimer = nil
-        guard visible else { return }
+        guard visible else {
+            iconCache.removeAll()
+            drafts.removeAll()
+            if let engine {
+                draftback_trim_memory(engine)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                malloc_zone_pressure_relief(nil, 0)
+            }
+            return
+        }
 
         refreshAll()
-        pollTimer = Timer.scheduledTimer(withTimeInterval: 0.35, repeats: true) { [weak self] _ in
+        pollTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 self?.checkRevision()
             }
@@ -328,6 +340,9 @@ final class DraftbackModel {
               let encoded = try? JSONEncoder().encode(settings),
               let json = String(data: encoded, encoding: .utf8) else { return }
 
+        let prevFallback = settings.fallback_decoder
+        let prevAdvanced = settings.show_advanced
+
         let raw = json.withCString { ptr in
             draftback_update_settings_json(engine, ptr)
         }
@@ -336,7 +351,9 @@ final class DraftbackModel {
             if let data = String(cString: raw).data(using: .utf8),
                let decoded = try? JSONDecoder().decode(StorageStats.self, from: data) {
                 storageStats = decoded
-                settings = decoded.settings
+                if decoded.settings != settings {
+                    settings = decoded.settings
+                }
             }
         }
         onDockPolicyChange?(settings.show_dock_icon)
@@ -345,11 +362,15 @@ final class DraftbackModel {
             onOpenAtLoginChange?(settings.open_at_login)
         }
         applyTheme()
-        refreshDrafts()
+        if prevFallback != settings.fallback_decoder || prevAdvanced != settings.show_advanced {
+            refreshDrafts()
+        }
         showSettingsHint(hint)
     }
 
     func applyTheme() {
+        guard lastAppliedTheme != settings.theme else { return }
+        lastAppliedTheme = settings.theme
         switch settings.theme {
         case .system:
             NSApp.appearance = nil
