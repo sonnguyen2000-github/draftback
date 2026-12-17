@@ -1,12 +1,12 @@
 # draftback
 
-> **100% offline, open-source desktop draft-recovery daemon & quick-search app written in Rust.**  
+> **Local-first, open-source desktop draft-recovery daemon & quick-search app (Rust core + native macOS SwiftUI/AppKit).**  
 > Never lose an unsent message, form entry, comment, or terminal command again.
 
 [![Rust](https://img.shields.io/badge/Rust-2024%20Edition-orange?logo=rust)](https://www.rust-lang.org/)
 [![Platform](https://img.shields.io/badge/macOS-Supported-blue?logo=apple)](https://www.apple.com/macos/)
 [![Storage](https://img.shields.io/badge/Storage-SQLCipher%20%2B%20FTS5-green)](https://www.zetetic.net/sqlcipher/)
-[![Offline](https://img.shields.io/badge/Network-100%25%20Offline-brightgreen)](#privacy--security)
+[![Local](https://img.shields.io/badge/Drafts-100%25%20Local-brightgreen)](#privacy--security)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 ---
@@ -34,7 +34,7 @@ Browser tabs crash, web forms reset on session timeout, Slack/Discord/chat input
   - **SQLCipher + FTS5 (`unicode61`)** with a 256-bit key stored in the **macOS Keychain**.
   - Configurable **Retention TTL** (default 48h), **Disk Limit** (default 50 MB), **RAM/Cache Limit** (default 16 MB), and `BoundedIconCache` with automatic WAL checkpointing.
 - **Lightweight 2-Process Native macOS App (SwiftUI Liquid Glass + AppKit Daemon)**
-  - `Draftback` idles in the macOS menu bar with **~15–17 MB RAM**, **0.0% CPU**, and **0 idle wakeups**. The SwiftUI Liquid Glass window (`DraftbackUI`) launches on demand via `Cmd+Shift+D` / menu bar click and exits completely on close (`Cmd+W` / `Esc`), returning UI memory immediately. Includes green/yellow status dot, Basic/Advanced toggle, `Open at login`, and dedicated **Settings** & **About** tabs.
+  - `Draftback` idles in the macOS menu bar with **~15–17 MB RAM**, **0.0% CPU**, and **0 idle wakeups**. Clicking the menu bar icon opens the menu only; choose **Open Draftback** (or press `Cmd+Shift+D`) to launch/focus the SwiftUI Liquid Glass window (`DraftbackUI`), which exits completely on close (`Cmd+W` / `Esc`). Includes green/yellow status dot, Basic/Advanced toggle, `Open at login`, auto-update toggle (Settings + Onboarding), signed in-place updates with progress/cleanup, and dedicated **Settings** & **About** tabs.
 
 ---
 
@@ -81,7 +81,7 @@ Or download the `.dmg` manually from [GitHub Releases](https://github.com/sonngu
 cargo run --release -p draftback-app
 ```
 
-- Press **`Cmd+Shift+D`** (or click the menu bar icon) to open Quick Search.
+- Press **`Cmd+Shift+D`** (or click the menu bar icon → **Open Draftback**) to open the app window.
 - Grant **Accessibility** and **Input Monitoring** permissions in *System Settings → Privacy & Security* when prompted.
 
 > **Tip for local development:** Rebuilding an unsigned binary can reset macOS TCC permissions. Sign local dev builds with a stable self-signed certificate if you rebuild frequently.
@@ -107,7 +107,9 @@ cargo run -p draftback-cli -- prune
 
 ## Privacy & Security
 
-- **100% Offline**: No network permissions, no analytics, no external API calls.
+- **Local-first & Private**: Drafts, keystrokes, and metadata stay on your Mac. No analytics, no telemetry, no cloud accounts, and no draft data is ever sent anywhere.
+- **Update check (only outbound request)**: Contacts GitHub Releases (`github.com/.../releases/latest` redirect, no API key) to check for new versions. Manual **Check for Updates** is explicit; background **auto-install/restart** is opt-in via the auto-update toggle in Settings and Onboarding.
+- **Stable-signed updates**: Release builds are signed with a stable Apple Development identity so macOS Keychain ACL and Accessibility / Input Monitoring permissions persist across updates.
 - **Secure Fields Skipped**: `AXSecureTextField` (password inputs) are checked and skipped **before** reading `AXValue` or buffering keystrokes.
 - **Bundle-ID Denylist**: Password managers (`1Password`, `Bitwarden`, `Keychain Access`) are blocked by default.
 - **Encrypted at Rest**: All drafts are encrypted on disk with SQLCipher (`AES-256`) using a randomly generated key stored in your OS Keychain (`com.draftback.daemon`).
@@ -140,7 +142,8 @@ cargo test --workspace
 - [x] Hardware `CGEventTap` fallback + offline Telex/VNI decoder
 - [x] Encrypted SQLCipher + FTS5 storage + OS Keychain + TTL/disk/RAM limits
 - [x] Tauri v2 menu bar app, Lazy WebView, app icons, Basic/Advanced & Settings tabs
-- [ ] Pre-built signed `.dmg` / Homebrew Cask distribution
+- [x] Pre-built signed `.dmg` / Homebrew Cask distribution
+- [x] Stable-signed auto-update (manual CTA + opt-in background auto-install with progress & cleanup)
 - [ ] Windows backend (`UIAutomation` + `SetWindowsHookEx`)
 - [ ] Linux backend (`AT-SPI2` / `evdev`)
 

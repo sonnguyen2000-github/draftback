@@ -196,7 +196,7 @@ struct ContentView: View {
             VStack(spacing: 5) {
                 Text("Welcome to Draftback")
                     .font(.system(size: 20, weight: .semibold))
-                Text("Never lose unsaved text again — 100% offline on your Mac.")
+                Text("Never lose unsaved text again — private & local on your Mac.")
                     .font(.system(size: 13))
                     .foregroundStyle(.secondary)
             }
@@ -217,10 +217,10 @@ struct ContentView: View {
                 )
                 Divider()
                 onboardingInfoRow(
-                    symbol: "wifi.slash",
+                    symbol: "lock.shield.fill",
                     color: .green,
-                    title: "Zero Network Calls",
-                    detail: "No accounts, no cloud sync, and automatic cleanup with retention limits."
+                    title: "Private by Design",
+                    detail: "No accounts, no cloud sync, and no draft data ever leaves your Mac."
                 )
             }
             .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 10))
@@ -942,7 +942,7 @@ struct ContentView: View {
                     .background(.quaternary, in: Capsule())
             }
 
-            Text("100% offline, encrypted draft recovery for macOS.")
+            Text("Private, encrypted draft recovery for macOS.")
                 .font(.system(size: 12.5))
                 .foregroundStyle(.secondary)
 

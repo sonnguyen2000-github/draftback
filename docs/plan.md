@@ -2,7 +2,7 @@
 
 ## Goal & Architecture
 
-100% offline, open-source desktop draft-recovery daemon written in Rust (**macOS first**, structured for Windows/Linux expansion). Recovers unsaved or unsubmitted input within a configurable retention window (24h–48h, capped by RAM/disk budget).
+Local-first (drafts stay 100% on-device), open-source desktop draft-recovery daemon written in Rust (**macOS first**, structured for Windows/Linux expansion); the only outbound request is the GitHub Releases update check. Recovers unsaved or unsubmitted input within a configurable retention window (24h–48h, capped by RAM/disk budget).
 
 - **Hybrid Capture**:
   1. **Primary (`AXValue` snapshots)**: Poll on 150ms (app) / 100ms (CLI), debounce 600ms, flush immediately on app/window focus change. Enable `AXManualAccessibility = true` once per PID for Chromium/Electron apps. Use **baseline-on-focus** so read-only viewing emits nothing, and cap oversized documents at 64 KiB around the edited region.
@@ -33,7 +33,7 @@
 | [crates/app/ui/index.html](file:///Volumes/T7/draftback/crates/app/ui/index.html) | Spotlight-style quick-search UI + Telex/VNI/Raw toggle + keyboard navigation |
 | [crates/ffi/src/lib.rs](file:///Volumes/T7/draftback/crates/ffi/src/lib.rs) | C-ABI static library (`draftback-ffi`) exposing core + macOS capture engine to native UIs |
 | [apps/macos-swift/Package.swift](file:///Volumes/T7/draftback/apps/macos-swift/Package.swift) | 2-process native macOS app: `Draftback` AppKit daemon (`DraftbackDaemon`, linking `libdraftback_ffi.a`, 0 SwiftUI) + on-demand `Contents/Helpers/DraftbackUI.app` SwiftUI helper over `ipc.sock` |
-| [apps/macos-swift/Sources/DraftbackDaemon/UpdateChecker.swift](file:///Volumes/T7/draftback/apps/macos-swift/Sources/DraftbackDaemon/UpdateChecker.swift) | Background GitHub Releases auto-update check (launch + 6h interval, semver compare, cached last result) + hybrid silent installer (Homebrew Cask receipt → `brew upgrade --cask draftback`, else verified DMG download/mount/swap/relaunch) feeding menu bar CTA and Settings update banner |
+| [apps/macos-swift/Sources/DraftbackDaemon/UpdateChecker.swift](file:///Volumes/T7/draftback/apps/macos-swift/Sources/DraftbackDaemon/UpdateChecker.swift) | Background GitHub Releases check via `releases/latest?cb=<ts>` redirect (launch + 6h, semver compare, cached result) + hybrid silent installer (`brew update-reset` our tap + `brew upgrade --cask draftback` + version verify, else SHA-256/codesign-verified DMG download → mount → swap → relaunch, progress stages + cleanup) + opt-in auto-install toggle (Settings + Onboarding) |
 | [scripts/build-macos-release.sh](file:///Volumes/T7/draftback/scripts/build-macos-release.sh) | Builds signed `Draftback.app`, styled `Draftback-v<ver>-macos-<arch>.dmg` (`dmgbuild`), and `.sha256` |
 
 ## Roadmap & Status
@@ -55,8 +55,8 @@
 
 - [x] **Native macOS App (`apps/macos-swift` + `crates/ffi`)**:
   - **2-process architecture**: lightweight `Draftback` AppKit daemon (`Sources/DraftbackDaemon/`, linking `libdraftback_ffi.a`, 0 SwiftUI, **`15–17 MB`** idle footprint, **0.0% CPU**, **0 wakeups**) + on-demand `Contents/Helpers/DraftbackUI` SwiftUI helper (`Sources/DraftbackUI/`, communicating over `0600` Unix domain socket `ipc.sock`, exiting completely on `Cmd+W`/close).
-  - macOS Tahoe (`.macOS(.v26)`) native Liquid Glass `.toolbar` (`[Drafts | Settings | About]`, prominent `Pause`/`Quit` pills), 3-step first-launch **Onboarding** (`Welcome` -> `Encrypted Vault / Keychain` -> `Permissions & Open at login`, deferring `draftback_engine_new()` until user confirmation), `[Auto | Raw]` Drafts toggle, right-side menu bar `NSStatusItem`, `Cmd+W`/`Cmd+Q`/Minimize support, live macOS input-source auto-detect (`XKey`/`Telex`/`VNI`/`Korean`/`Japanese`/`Raw`), and **Open at login** (`SMAppService.mainApp` + LaunchAgent plist fallback).
+  - macOS Tahoe (`.macOS(.v26)`) native Liquid Glass `.toolbar` (`[Drafts | Settings | About]`, prominent `Pause`/`Quit` pills), 3-step first-launch **Onboarding** (`Welcome` -> `Encrypted Vault / Keychain` -> `Permissions & Open at login + Auto-update`, deferring `draftback_engine_new()` until user confirmation), `[Auto | Raw]` Drafts toggle, right-side menu bar `NSStatusItem` whose click opens only the menu (`Open Draftback (Cmd+Shift+D)`, Pause/Resume, Settings, About, Quit; update CTA when available) where `Open Draftback` launches or focuses/activates the existing window in-place, `Cmd+W`/`Cmd+Q`/Minimize support, live macOS input-source auto-detect (`XKey`/`Telex`/`VNI`/`Korean`/`Japanese`/`Raw`), **Open at login** (`SMAppService.mainApp` + LaunchAgent plist fallback), and stable-identity code signing so Keychain ACL + TCC permissions survive updates.
 
 - **Per-app capture policy for code editors/IDEs**: allow configuring IDEs (VS Code, Cursor, Sublime, JetBrains) as `ignore` or `delta-only` (since they have hot-exit/Git), while keeping full snapshots for Browser/Chat/Notes.
-- **Dev code-signing helper**: script to sign local debug binaries with a stable self-signed cert so macOS TCC permissions persist across rebuilds.
+- **Dev code-signing helper**: release script auto-detects the stable Apple Development identity (`DRAFTBACK_SIGN_IDENTITY` override) so Keychain ACL + TCC permissions persist across rebuilds/updates.
 - **Cross-platform expansion**: add `crates/platform-windows` (UIAutomation + `SetWindowsHookEx`) implementing `PlatformCapture`.
