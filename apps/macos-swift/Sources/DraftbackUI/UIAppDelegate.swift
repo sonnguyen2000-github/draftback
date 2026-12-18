@@ -21,7 +21,7 @@ final class UIAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let tabStr = argValue("--tab", in: args) ?? "drafts"
         let initialTab = AppTab(rawValue: tabStr) ?? .drafts
 
-        NSApp.setActivationPolicy(.accessory)
+        NSApp.setActivationPolicy(.regular)
         if let iconURL = resolveProjectAsset("128x128@2x.png"),
            let appIcon = NSImage(contentsOf: iconURL) {
             NSApp.applicationIconImage = appIcon
@@ -96,6 +96,11 @@ final class UIAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         true
     }
 
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        activateWindow()
+        return true
+    }
+
     private func argValue(_ flag: String, in args: [String]) -> String? {
         guard let idx = args.firstIndex(of: flag), idx + 1 < args.count else { return nil }
         return args[idx + 1]
@@ -112,10 +117,10 @@ final class UIAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         let appMenuItem = NSMenuItem()
         mainMenu.addItem(appMenuItem)
-        let appMenu = NSMenu(title: "draftback")
+        let appMenu = NSMenu(title: "Draftback")
 
         let aboutItem = NSMenuItem(
-            title: "About draftback",
+            title: "About Draftback",
             action: #selector(menuOpenAbout),
             keyEquivalent: ""
         )
@@ -132,23 +137,46 @@ final class UIAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         appMenu.addItem(settingsItem)
         appMenu.addItem(.separator())
 
-        let closeItem = NSMenuItem(
-            title: "Close Window",
-            action: #selector(menuCloseWindow),
-            keyEquivalent: "w"
+        let hideItem = NSMenuItem(
+            title: "Hide Draftback",
+            action: #selector(NSApplication.hide(_:)),
+            keyEquivalent: "h"
         )
-        closeItem.target = self
-        appMenu.addItem(closeItem)
+        appMenu.addItem(hideItem)
+        let hideOthersItem = NSMenuItem(
+            title: "Hide Others",
+            action: #selector(NSApplication.hideOtherApplications(_:)),
+            keyEquivalent: "h"
+        )
+        hideOthersItem.keyEquivalentModifierMask = [.command, .option]
+        appMenu.addItem(hideOthersItem)
+        appMenu.addItem(NSMenuItem(
+            title: "Show All",
+            action: #selector(NSApplication.unhideAllApplications(_:)),
+            keyEquivalent: ""
+        ))
         appMenu.addItem(.separator())
 
         let quitItem = NSMenuItem(
-            title: "Quit draftback",
+            title: "Quit Draftback",
             action: #selector(menuQuitAll),
             keyEquivalent: "q"
         )
         quitItem.target = self
         appMenu.addItem(quitItem)
         appMenuItem.submenu = appMenu
+
+        let fileMenuItem = NSMenuItem()
+        mainMenu.addItem(fileMenuItem)
+        let fileMenu = NSMenu(title: "File")
+        let closeItem = NSMenuItem(
+            title: "Close Window",
+            action: #selector(menuCloseWindow),
+            keyEquivalent: "w"
+        )
+        closeItem.target = self
+        fileMenu.addItem(closeItem)
+        fileMenuItem.submenu = fileMenu
 
         let editMenuItem = NSMenuItem()
         mainMenu.addItem(editMenuItem)
@@ -161,6 +189,16 @@ final class UIAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         editMenu.addItem(NSMenuItem(title: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v"))
         editMenu.addItem(NSMenuItem(title: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"))
         editMenuItem.submenu = editMenu
+
+        let windowMenuItem = NSMenuItem()
+        mainMenu.addItem(windowMenuItem)
+        let windowMenu = NSMenu(title: "Window")
+        windowMenu.addItem(NSMenuItem(title: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m"))
+        windowMenu.addItem(NSMenuItem(title: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: ""))
+        windowMenu.addItem(.separator())
+        windowMenu.addItem(NSMenuItem(title: "Bring All to Front", action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: ""))
+        windowMenuItem.submenu = windowMenu
+        NSApp.windowsMenu = windowMenu
 
         NSApp.mainMenu = mainMenu
     }

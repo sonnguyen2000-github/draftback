@@ -514,17 +514,7 @@ struct ContentView: View {
                     .glassEffect(.regular.interactive(), in: Capsule())
 
                     if model.settings.show_advanced {
-                        Picker("", selection: $model.decodeMode) {
-                            ForEach(DecodeMode.allCases) { mode in
-                                Text(mode.label).tag(mode)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                        .fixedSize()
-                        .padding(2)
-                        .glassEffect(.regular.interactive(), in: Capsule())
-                        .onChange(of: model.decodeMode) { _, _ in
+                        GlassDecodeModePicker(selection: $model.decodeMode) {
                             model.refreshDrafts()
                         }
                     }
@@ -1166,5 +1156,50 @@ struct ContentView: View {
         if bytes < 1024 { return "\(bytes) B" }
         if bytes < 1024 * 1024 { return String(format: "%.1f KB", Double(bytes) / 1024.0) }
         return String(format: "%.2f MB", Double(bytes) / (1024.0 * 1024.0))
+    }
+}
+
+private struct GlassDecodeModePicker: View {
+    @Binding var selection: DecodeMode
+    let onChange: () -> Void
+
+    @Namespace private var selectionNamespace
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(DecodeMode.allCases) { mode in
+                let isSelected = mode == selection
+                Button {
+                    guard selection != mode else { return }
+                    selection = mode
+                    onChange()
+                } label: {
+                    Text(mode.label)
+                        .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
+                        .foregroundStyle(isSelected ? Color.primary : Color.primary.opacity(0.72))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 5)
+                        .frame(minWidth: 54)
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .background {
+                    if isSelected {
+                        Capsule()
+                            .fill(Color.primary.opacity(0.14))
+                            .overlay(
+                                Capsule()
+                                    .strokeBorder(Color.white.opacity(0.08), lineWidth: 0.5)
+                            )
+                            .shadow(color: .black.opacity(0.12), radius: 1, y: 1)
+                            .matchedGeometryEffect(id: "decodeModeSelection", in: selectionNamespace)
+                    }
+                }
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+            }
+        }
+        .padding(3)
+        .glassEffect(.regular.interactive(), in: Capsule())
+        .animation(.snappy(duration: 0.18), value: selection)
     }
 }

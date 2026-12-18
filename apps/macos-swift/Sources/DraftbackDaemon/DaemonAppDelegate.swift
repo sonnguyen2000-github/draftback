@@ -40,8 +40,8 @@ final class DaemonAppDelegate: NSObject, NSApplicationDelegate {
         controller.onStatusChange = { [weak self] paused in
             self?.syncTrayStatus(paused: paused)
         }
-        controller.onDockPolicyChange = { [weak self] showDock in
-            self?.applyDockPolicy(showDock: showDock)
+        controller.onDockPolicyChange = { [weak self] _ in
+            self?.syncDaemonDockPolicy()
         }
         controller.onOpenAtLoginChange = { [weak self] enabled in
             self?.applyOpenAtLogin(enabled: enabled)
@@ -71,7 +71,7 @@ final class DaemonAppDelegate: NSObject, NSApplicationDelegate {
             NSLog("draftback: failed to start IPC server: \(error)")
         }
 
-        applyDockPolicy(showDock: controller.currentShowDockIcon)
+        syncDaemonDockPolicy()
         setupTray()
         syncTrayStatus(paused: controller.currentPaused)
         syncUpdateState(controller.updateChecker.info)
@@ -104,15 +104,20 @@ final class DaemonAppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func applyDockPolicy(showDock: Bool) {
+    private func syncDaemonDockPolicy() {
+        // While the UI helper is running it owns the Dock tile + menu bar
+        // (`DraftbackUI.app`), so keep the daemon as an accessory to avoid a
+        // duplicate Dock icon. Restore the daemon's Dock icon when the helper exits.
+        let uiRunning = uiProcess?.isRunning == true
+        let showDock = !uiRunning && controller.currentShowDockIcon
         let target: NSApplication.ActivationPolicy = showDock ? .regular : .accessory
-        guard NSApp.activationPolicy() != target else { return }
-        NSApp.setActivationPolicy(target)
         if showDock,
            let iconURL = resolveAsset("128x128@2x.png"),
            let appIcon = NSImage(contentsOf: iconURL) {
             NSApp.applicationIconImage = appIcon
         }
+        guard NSApp.activationPolicy() != target else { return }
+        NSApp.setActivationPolicy(target)
     }
 
     private func applyOpenAtLogin(enabled: Bool) {
@@ -404,12 +409,14 @@ final class DaemonAppDelegate: NSObject, NSApplicationDelegate {
                 if self.uiProcess === terminated {
                     self.uiProcess = nil
                 }
+                self.syncDaemonDockPolicy()
                 self.controller.trimMemory()
             }
         }
         do {
             try proc.run()
             uiProcess = proc
+            syncDaemonDockPolicy()
         } catch {
             NSLog("draftback: failed to launch DraftbackUI: \(error)")
         }
@@ -421,6 +428,12 @@ final class DaemonAppDelegate: NSObject, NSApplicationDelegate {
         }
         uiProcess = nil
         controller?.trimMemory()
+        // Restore daemon Dock policy once the helper exits (terminationHandler);
+        // also schedule a fallback in case the process already exited.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+            guard let self, self.uiProcess == nil else { return }
+            self.syncDaemonDockPolicy()
+        }
     }
 
     private func currentCarbonInputSourceID() -> String? {
