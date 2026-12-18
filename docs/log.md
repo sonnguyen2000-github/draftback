@@ -265,3 +265,7 @@
 
 45. **Migrate landing site from GitHub Pages to Cloudflare Pages**
     - *Details*: User connected Cloudflare Pages project `draftback` to GitHub repo (`main`, build command empty, output directory `docs`); production deployment `8a1834bf-1dc2-4873-8d99-f279ceea9c26` built successfully and is live at https://draftback.pages.dev/ (HTTP 200, latest `index.html` with branded QR cards/copy button). Unpublished GitHub Pages (`DELETE /pages`) to stop `pages-build-deployment` Actions, updated repo homepage to Cloudflare URL, and switched README website badge link from `github.io` to `draftback.pages.dev`. Windows workflows remain manually disabled/manual-only.
+
+
+46. **Use official PayPal & Techcombank logo assets on landing page + QR cards**
+    - *Details*: Downloaded official SVG logos (`docs/assets/paypal-logo.svg` from paypalobjects.com paypal-ui logos, `docs/assets/techcombank-logo.svg` from techcombank.com SEO logo; extracted `techcombank-mark.svg` red diamond mark) and official `paypal-mark.svg`. Support QR cards now show the official full-color logos in white brand plates; QR PNGs regenerated at 600×600 with official mark chips (verified decode) and remain crisp on mobile. CSS adjusted for equal-width QR cards and responsive logo sizing.
