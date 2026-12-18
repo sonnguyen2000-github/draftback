@@ -1,0 +1,26 @@
+[package]
+name = "draftback-win-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description.workspace = true
+
+[[bin]]
+name = "draftback-ui"
+path = "src/main.rs"
+
+[dependencies]
+arboard = "3"
+draftback-core = { path = "../core" }
+draftback-win-ipc = { path = "../win-ipc" }
+iced = { version = "0.13", default-features = false, features = ["tiny-skia", "image", "tokio"] }
+serde = "1"
+serde_json = "1"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows = { version = "0.58", features = [
+    "Win32_Foundation",
+    "Win32_System_Registry",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }

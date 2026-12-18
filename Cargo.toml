@@ -6,6 +6,7 @@ members = [
     "crates/platform-windows",
     "crates/win-ipc",
     "crates/win-daemon",
+    "crates/win-ui",
     "crates/ffi",
     "crates/cli",
     "crates/app",

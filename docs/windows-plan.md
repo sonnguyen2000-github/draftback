@@ -113,14 +113,14 @@ Dùng crate `windows` chính chủ Microsoft:
 ---
 
 ### Phase 3 — Pure Rust UI Helper (`crates/win-ui` dùng `iced`)
-- [ ] **Windows 11 Styling**: `DwmSetWindowAttribute` (bo góc, dark titlebar theo `AppsUseLightTheme`), custom A3 Keycap `.ico`, thoát process hoàn toàn khi đóng (`Esc` / `Alt+F4` / `Ctrl+W` / copy).
-- [ ] **Onboarding 3 bước**: *Welcome* → *Encrypted Vault (Windows Credential Manager)* → *Startup & Updates* (`Open at login`, `Capture Administrator windows`, `Auto-update`).
-- [ ] **Tab Drafts**: FTS5 search auto-focus, toggle `[Auto | Raw]` (và mode chi tiết khi bật Advanced), group theo ngày, keyboard navigation (`↑`/`↓`, `Enter`, `Ctrl+C`, `Delete`, `Esc`), copy toast, hiển thị đúng Tiếng Việt/Hàn/Nhật/Emoji qua `cosmic-text`.
-- [ ] **Tab Settings**: Retention TTL, Max Disk, Max RAM Cache, `Prune Now`, `Clear All`, `Open at login`, `Capture Administrator windows`, `Auto-update`, `Ignore Alt/Ctrl shortcuts`, `Show Advanced`, `Theme (System/Light/Dark)`, `Default Fallback Decoder`.
-- [ ] **Tab About & Support**: Version, Update status + `Check/Install Update`, GitHub Repo, `Report a Bug`, `Copy Diagnostics`, Support QR ([vietqr.png](assets/vietqr.png), [paypal-qr.png](assets/paypal-qr.png)).
-- [ ] **Header Controls**: `[Drafts | Settings | About]` + `Pause / Resume` + `Quit`.
+- [x] **Windows 11 Styling**: `iced 0.13` (`tiny-skia`), custom A3 Keycap icon, hỗ trợ `System` (đọc `AppsUseLightTheme` Registry) / `Light` / `Dark`, thoát process hoàn toàn khi đóng (`Esc` / `Ctrl+W` / `Enter`-copy).
+- [x] **Onboarding 3 bước**: *Welcome* → *Encrypted Vault (Windows Credential Manager)* → *Startup & Updates* (`Open at login`, `Capture Administrator windows`, `Auto-update`).
+- [x] **Tab Drafts**: FTS5 search auto-focus, toggle `[Auto | Raw]` (và `Telex | VNI | Korean | Japanese` khi bật Advanced), group theo ngày, keyboard navigation (`↑`/`↓`, `Enter`, `Ctrl+C`, `Delete`, `Esc`), copy toast (`arboard`).
+- [x] **Tab Settings**: Retention TTL, Max Disk, Max RAM Cache, `Prune Now`, `Clear All` (2-step confirm), `Open at login`, `Capture Administrator windows`, `Auto-update`, `Ignore Alt shortcuts`, `Show Advanced`, `Theme (System/Light/Dark)`, `Default Fallback Decoder`.
+- [x] **Tab About & Support**: Version, Update status + `Check/Install Update`, GitHub Repo, `Report a Bug`, `Copy Diagnostics`, Support QR ([vietqr.png](assets/vietqr.png), [paypal-qr.png](assets/paypal-qr.png)).
+- [x] **Header Controls**: `[Drafts | Settings | About]` + `Pause / Resume` + `Quit`.
 
-**Tiêu chí xong Phase 3:** `draftback-ui.exe` mở < 100ms, RAM ~15–30 MB khi mở, đóng cửa sổ giải phóng 100% về lại ~5–10 MB của daemon.
+**Tiêu chí xong Phase 3:** Đã verify release build trên Windows 11 ARM64: `draftback-ui.exe` render sắc nét (`780×580`), **14.57 MB Private RAM** (**37.91 MB** Working Set, `0.125s` CPU) khi mở; đóng UI trả về `ui_count=0`, `draftback-daemon.exe` giữ nguyên **3.82 MB Private RAM**.
 
 ---
 

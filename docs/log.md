@@ -21,6 +21,13 @@
   - Live desktop test (`draftback-daemon.exe --skip-onboarding` on `sonnh`):
     - Idle footprint: **3.87 MB** Private Memory (**23.73 MB** Working Set), `0.125s` CPU.
     - Named Pipe IPC (`--ipc-probe`): **0.61 ms** latency (`status`, `get_stats`, `set_paused(true/false)`, `list_drafts` all `ok: true`); `--ipc-quit` exited cleanly with status `0`.
+- **Windows Phase 3 (`draftback-win-ui` / `iced 0.13`)**:
+  - Added [crates/win-ui/src/main.rs](file:///Volumes/T7/draftback/crates/win-ui/src/main.rs) (`backend.rs`, `format.rs`) and derived `Deserialize` on `PruneStats` in [crates/core/src/storage.rs](file:///Volumes/T7/draftback/crates/core/src/storage.rs).
+  - macOS: `cargo check --workspace` (**0 warnings**), `cargo test -p draftback-win-ui`: **2/2 passed**.
+  - Windows 11 ARM64 VM: `cargo test -p draftback-win-ui` (**2/2 passed**); `cargo build --release -p draftback-win-ui` succeeded.
+  - Live desktop visual + memory verification (`draftback-ui.exe --tab drafts` connected to `draftback-daemon.exe --skip-onboarding`):
+    - Screenshot verified via `osmates:screen_capture`: clean `780×580` window with `[Drafts | Settings | About]`, `Pause`/`Quit`, FTS5 search, `[Auto | Raw]`, date-grouped drafts (`Today` -> `Notepad UIA`, `explorer KEY`), and preview pane.
+    - Active memory: `draftback-ui.exe` **14.57 MB Private** (**37.91 MB** Working Set, `0.125s` CPU); `draftback-daemon.exe` **4.00 MB Private** (**23.96 MB** Working Set). After closing UI: `ui_count=0`, daemon stayed at **3.82 MB Private**.
 - **Unit tests**: `cargo test --workspace` — passed (**48/48**):
   - `draftback-core`: **31/31** (`PrivacyConfig` rules, `DraftDebouncer` baseline-on-focus / debounce / context-switch / dynamic-title merge / clear-on-submit flush / 64 KiB cap / empty text, `decode_vietnamese` & `decode_fallback` Auto/Raw/Telex/VNI/Korean2Set/JapaneseRomaji, `resolve_decode_mode_for_input_source` incl. `XKey`/`GoTiengViet`/`VNKey`, `KeystrokeBuffer` dynamic-title merge / `flush_if_app_changed` / cross-flush leading `Backspace`, `rescue_fast_submit_keys`, and `DraftStore` SQLCipher encryption / `input_source_id` migration & session split / cross-flush `Backspace` trimming / FTS5 Vietnamese search / TTL+cap pruning / `StorageSettings` incl. `show_dock_icon`, `open_at_login`, `fallback_decoder` / `stats` + `clear_all`).
   - `draftback-macos`: **10/10** (`is_secure_role`, `is_self_app` incl. `DraftbackUI`, `needs_manual_accessibility`, `is_code_editor`, `is_terminal_app`, `is_terminal_element`, `prefers_keystroke_fallback`, `is_text_input_role`, `is_hardware_key_event`, `map_keycode_to_input`, `app_icon_png_bytes` < 32 KiB).

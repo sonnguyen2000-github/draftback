@@ -86,7 +86,7 @@ pub struct DraftRecord {
 }
 
 /// Summary of rows deleted during a `prune` pass.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct PruneStats {
     pub expired_deleted: usize,
     pub cap_deleted: usize,
