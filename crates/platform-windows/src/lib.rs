@@ -13,9 +13,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 #[cfg_attr(not(target_os = "windows"), allow(unused_imports))]
 use draftback_core::{
-    AppContext, CaptureError, CaptureEvent, KeyInput, PermissionStatus, PlatformCapture,
-    PrivacyConfig,
+    AppContext, CaptureError, CaptureEvent, PermissionStatus, PlatformCapture, PrivacyConfig,
 };
+#[cfg(not(target_os = "windows"))]
+use draftback_core::KeyInput;
 
 #[cfg(target_os = "windows")]
 pub use keyboard_hook::{HardwareKeyEvent, KeystrokeTapHandle};

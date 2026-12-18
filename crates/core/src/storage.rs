@@ -381,6 +381,12 @@ impl DraftStore {
         Ok(deleted)
     }
 
+    /// Deletes a single draft by row ID.
+    pub fn delete_by_id(&mut self, id: i64) -> Result<usize, StorageError> {
+        let deleted = self.conn.execute("DELETE FROM drafts WHERE id = ?1", params![id])?;
+        Ok(deleted)
+    }
+
     /// Saves a draft, merging into an active session row within `session_merge_window_ms`.
     pub fn save_draft(&mut self, draft: NewDraft) -> Result<i64, StorageError> {
         let cutoff = draft
