@@ -957,6 +957,14 @@ struct ContentView: View {
                             subtitle: "Remove Draftback.app, LaunchAgent, Keychain key, TCC permissions, and all local drafts"
                         )
                     }
+                    .listRowBackground(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(Color.red.opacity(0.05))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .strokeBorder(Color.red.opacity(0.45), lineWidth: 1)
+                            )
+                    )
                 } header: {
                     Text("Danger Zone")
                         .foregroundStyle(.red)
