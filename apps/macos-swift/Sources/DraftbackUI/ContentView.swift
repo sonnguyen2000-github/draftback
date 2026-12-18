@@ -752,7 +752,12 @@ struct ContentView: View {
                             scheduleNumberSave()
                         }
 
-                    LabeledContent {
+                    HStack(alignment: .center, spacing: 12) {
+                        settingLabel(
+                            "Vault Usage",
+                            subtitle: "Drafts: \(model.storageStats.draft_count) · Text: \(formatBytes(model.storageStats.total_text_bytes)) · DB: \(formatBytes(Int(model.storageStats.db_file_bytes)))"
+                        )
+                        Spacer(minLength: 8)
                         HStack(spacing: 8) {
                             Button("Prune Now") {
                                 model.pruneNow()
@@ -778,11 +783,6 @@ struct ContentView: View {
                                 }
                             }
                         }
-                    } label: {
-                        settingLabel(
-                            "Vault Usage",
-                            subtitle: "Drafts: \(model.storageStats.draft_count) · Text: \(formatBytes(model.storageStats.total_text_bytes)) · DB: \(formatBytes(Int(model.storageStats.db_file_bytes)))"
-                        )
                     }
                 }
 
@@ -925,7 +925,12 @@ struct ContentView: View {
                 }
 
                 Section {
-                    LabeledContent {
+                    HStack(alignment: .center, spacing: 12) {
+                        settingLabel(
+                            "Uninstall Draftback",
+                            subtitle: "Remove Draftback.app, LaunchAgent, Keychain key, TCC permissions, and all local drafts"
+                        )
+                        Spacer(minLength: 8)
                         HStack(spacing: 8) {
                             if uninstallArmed {
                                 Button("Cancel") {
@@ -951,20 +956,18 @@ struct ContentView: View {
                                 .tint(.red)
                             }
                         }
-                    } label: {
-                        settingLabel(
-                            "Uninstall Draftback",
-                            subtitle: "Remove Draftback.app, LaunchAgent, Keychain key, TCC permissions, and all local drafts"
-                        )
                     }
-                    .listRowBackground(
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                    .background(
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(Color.red.opacity(0.05))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .strokeBorder(Color.red.opacity(0.45), lineWidth: 1)
-                            )
+                            .fill(Color.red.opacity(0.06))
                     )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(Color.red.opacity(0.55), lineWidth: 1)
+                    )
+                    .listRowInsets(EdgeInsets())
                 } header: {
                     Text("Danger Zone")
                         .foregroundStyle(.red)
