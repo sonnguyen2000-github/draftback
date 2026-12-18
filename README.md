@@ -10,6 +10,7 @@
 [![Local](https://img.shields.io/badge/Drafts-100%25%20Local-brightgreen)](#privacy--security)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![PayPal](https://img.shields.io/badge/Donate-PayPal-00457C?logo=paypal&logoColor=white)](https://paypal.me/nsonnh)
+[![Website](https://img.shields.io/badge/Website-GitHub%20Pages-2563eb?logo=githubpages&logoColor=white)](https://sonnguyen2000-github.github.io/draftback/)
 
 ---
 
