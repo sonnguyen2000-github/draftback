@@ -14,7 +14,6 @@ enum DraftbackUILauncher {
 final class UIAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var model: DraftbackModel!
     private var window: NSWindow?
-    private var ownsMenuBar = false
 
     @objc func applicationDidFinishLaunching(_ notification: Notification) {
         let args = CommandLine.arguments
@@ -22,36 +21,17 @@ final class UIAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let tabStr = argValue("--tab", in: args) ?? "drafts"
         let initialTab = AppTab(rawValue: tabStr) ?? .drafts
 
-        model = DraftbackModel(socketPath: socketPath)
-        syncHelperActivationPolicy(showDockIcon: model.settings.show_dock_icon)
-        model.onShowDockIconChange = { [weak self] showDock in
-            self?.syncHelperActivationPolicy(showDockIcon: showDock)
+        NSApp.setActivationPolicy(.accessory)
+        if let iconURL = resolveProjectAsset("128x128@2x.png"),
+           let appIcon = NSImage(contentsOf: iconURL) {
+            NSApp.applicationIconImage = appIcon
         }
+        model = DraftbackModel(socketPath: socketPath)
         setupMainMenu()
         setupActivationObserver()
         setupCommandObserver()
         setupFocusObserver()
         openWindow(tab: initialTab)
-    }
-
-    private func syncHelperActivationPolicy(showDockIcon: Bool) {
-        // If the daemon shows the Dock icon, it keeps a stable Dock tile and
-        // owns the menu bar; the helper then stays accessory to avoid a second
-        // Dock icon. If Show Dock icon is off, the helper takes over as regular
-        // while its window is open (providing Dock tile + menu bar until exit).
-        let regular = !showDockIcon
-        ownsMenuBar = regular
-        if let iconURL = resolveProjectAsset("128x128@2x.png"),
-           let appIcon = NSImage(contentsOf: iconURL) {
-            NSApp.applicationIconImage = appIcon
-        }
-        let target: NSApplication.ActivationPolicy = regular ? .regular : .accessory
-        if NSApp.activationPolicy() != target {
-            NSApp.setActivationPolicy(target)
-        }
-        if regular {
-            NSApp.activate(ignoringOtherApps: true)
-        }
     }
 
     private func setupCommandObserver() {

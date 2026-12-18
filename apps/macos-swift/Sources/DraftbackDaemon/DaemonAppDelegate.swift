@@ -106,12 +106,15 @@ final class DaemonAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func syncDaemonDockPolicy() {
-        // When Show Dock icon is enabled, the daemon keeps the Dock tile and
-        // menu bar permanently (the helper stays accessory) so the Dock icon
-        // never disappears/reappears when opening or closing the window.
-        // When it is disabled, the daemon stays accessory and the helper owns
-        // the Dock tile + menu bar only while its window is open.
-        let showDock = controller.currentShowDockIcon
+        // The daemon is the single owner of the Dock tile and app menu bar
+        // whenever an icon/menu should be visible:
+        //   - Show Dock icon ON  -> regular always (stable tile across window open/close)
+        //   - Show Dock icon OFF -> regular only while the UI window is open
+        //     (provides menu bar), accessory when closed (no Dock icon).
+        // Toggling Show Dock icon while the window is open never swaps Dock
+        // tile ownership between processes, avoiding icon disappear/reappear.
+        let uiRunning = uiProcess?.isRunning == true
+        let showDock = controller.currentShowDockIcon || uiRunning
         let target: NSApplication.ActivationPolicy = showDock ? .regular : .accessory
         if showDock,
            let iconURL = resolveAsset("128x128@2x.png"),
@@ -121,7 +124,7 @@ final class DaemonAppDelegate: NSObject, NSApplicationDelegate {
         if NSApp.activationPolicy() != target {
             NSApp.setActivationPolicy(target)
         }
-        if showDock, uiProcess?.isRunning == true {
+        if showDock, uiRunning {
             NSApp.activate(ignoringOtherApps: true)
         }
     }
@@ -507,13 +510,9 @@ final class DaemonAppDelegate: NSObject, NSApplicationDelegate {
         if let tab {
             uiTab = tab
         }
-        if controller.currentShowDockIcon {
-            // Daemon owns the menu bar; keep it active while focusing helper window.
-            NSApp.activate(ignoringOtherApps: true)
-        } else if let running = NSRunningApplication(processIdentifier: proc.processIdentifier) {
-            NSApp.yieldActivation(to: running)
-            running.activate()
-        }
+        // Daemon stays the regular app owning the menu bar while the UI is
+        // running; keep it active and let the helper focus its window.
+        NSApp.activate(ignoringOtherApps: true)
         let info: [String: Any]? = tab.map { ["tab": $0] }
         DistributedNotificationCenter.default().postNotificationName(
             NSNotification.Name("com.draftback.ui.activate"),
