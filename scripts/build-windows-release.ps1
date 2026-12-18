@@ -1,6 +1,7 @@
 param(
     [string]$Version = "",
     [string]$Arch = "",
+    [string]$Target = "",
     [string]$OutDir = "dist",
     [switch]$SkipBuild
 )
@@ -29,14 +30,18 @@ if (-not $Arch) {
 
 if (-not $SkipBuild) {
     Write-Host "[1/4] Building release binaries (draftback-win-daemon, draftback-win-ui, draftback-cli)..."
-    cargo build --release -p draftback-win-daemon -p draftback-win-ui -p draftback-cli
+    if ($Target) {
+        cargo build --release --target $Target -p draftback-win-daemon -p draftback-win-ui -p draftback-cli
+    } else {
+        cargo build --release -p draftback-win-daemon -p draftback-win-ui -p draftback-cli
+    }
     if ($LASTEXITCODE -ne 0) {
         throw "cargo build --release failed with exit code $LASTEXITCODE"
     }
 }
 
 $TargetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $RepoRoot "target" }
-$ReleaseDir = Join-Path $TargetDir "release"
+$ReleaseDir = if ($Target) { Join-Path $TargetDir "$Target\release" } else { Join-Path $TargetDir "release" }
 
 $OutRoot = if ([System.IO.Path]::IsPathRooted($OutDir)) { $OutDir } else { Join-Path $RepoRoot $OutDir }
 $StageDir = Join-Path $OutRoot "stage-$Arch"
