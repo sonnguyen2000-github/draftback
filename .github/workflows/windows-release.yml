@@ -1,0 +1,115 @@
+name: Windows Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version without v prefix (e.g. 0.1.1)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    name: Build & Sign Windows (${{ matrix.arch }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            target: x86_64-pc-windows-msvc
+          - arch: arm64
+            target: aarch64-pc-windows-msvc
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cache Cargo registry & target
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: win-rel-${{ matrix.target }}-${{ hashFiles('**/Cargo.lock') }}
+
+      - name: Install Strawberry Perl, NASM & NSIS
+        shell: pwsh
+        run: |
+          if (-not (Get-Command perl -ErrorAction SilentlyContinue)) { choco install -y strawberryperl }
+          if (-not (Get-Command nasm -ErrorAction SilentlyContinue)) { choco install -y nasm }
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) { choco install -y nsis }
+          "$env:ChocolateyInstall\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          "C:\Program Files (x86)\NSIS" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Build Windows Release Artifacts
+        shell: pwsh
+        run: |
+          $ver = "${{ github.event.inputs.version }}"
+          if (-not $ver -and "${{ github.ref_name }}".StartsWith("v")) {
+            $ver = "${{ github.ref_name }}".Substring(1)
+          }
+          if ($ver) {
+            .\scripts\build-windows-release.ps1 -Version $ver -Arch ${{ matrix.arch }} -Target ${{ matrix.target }} -OutDir dist-upload
+          } else {
+            .\scripts\build-windows-release.ps1 -Arch ${{ matrix.arch }} -Target ${{ matrix.target }} -OutDir dist-upload
+          }
+
+      - name: Upload Build Artifact
+        id: upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-${{ matrix.arch }}
+          path: dist-upload/Draftback-v*-windows-${{ matrix.arch }}-*
+          if-no-files-found: error
+
+      # When SignPath secrets are configured, submit the uploaded artifact for signing.
+      # Required repository secrets:
+      #   SIGNPATH_API_TOKEN, SIGNPATH_ORGANIZATION_ID, SIGNPATH_PROJECT_SLUG, SIGNPATH_SIGNING_POLICY_SLUG
+      - name: Check SignPath Secret Availability
+        id: sp_check
+        shell: pwsh
+        env:
+          HAS_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
+        run: echo "enabled=$env:HAS_TOKEN" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - name: Sign via SignPath Foundation
+        if: startsWith(github.ref, 'refs/tags/v') && steps.sp_check.outputs.enabled == 'true'
+        uses: signpath/github-action-submit-signing-request@v2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ secrets.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ secrets.SIGNPATH_SIGNING_POLICY_SLUG }}
+          github-artifact-id: ${{ steps.upload.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: dist-signed
+
+      - name: Publish to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          New-Item -ItemType Directory -Force -Path final-assets | Out-Null
+          if (Test-Path dist-signed) {
+            Get-ChildItem dist-signed -Recurse -File | Copy-Item -Destination final-assets -Force
+            Get-ChildItem final-assets -File | Where-Object { $_.Extension -in '.exe', '.zip' } | ForEach-Object {
+              $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+              Set-Content -Path "$($_.FullName).sha256" -Value "$hash  $($_.Name)" -Encoding ASCII
+            }
+          } else {
+            Get-ChildItem dist-upload -File -Filter "Draftback-v*-windows-${{ matrix.arch }}-*" | Copy-Item -Destination final-assets -Force
+          }
+          gh release upload "${{ github.ref_name }}" final-assets/* --clobber

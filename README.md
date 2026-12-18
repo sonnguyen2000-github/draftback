@@ -5,6 +5,7 @@
 
 [![Rust](https://img.shields.io/badge/Rust-2024%20Edition-orange?logo=rust)](https://www.rust-lang.org/)
 [![Platform](https://img.shields.io/badge/macOS-Supported-blue?logo=apple)](https://www.apple.com/macos/)
+[![Windows](https://img.shields.io/badge/Windows-10%2F11%20(x64%20%26%20ARM64)-blue?logo=windows)](https://github.com/sonnguyen2000-github/draftback/releases/latest)
 [![Storage](https://img.shields.io/badge/Storage-SQLCipher%20%2B%20FTS5-green)](https://www.zetetic.net/sqlcipher/)
 [![Local](https://img.shields.io/badge/Drafts-100%25%20Local-brightgreen)](#privacy--security)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
@@ -70,6 +71,17 @@ brew install --cask draftback
 Or download the `.dmg` manually from [GitHub Releases](https://github.com/sonnguyen2000-github/draftback/releases/latest).
 
 > Updates can be installed from **Settings → Updates → Update Now**, from the menu bar **⤓ Update Available — vX.Y.Z** CTA, or automatically when **Auto-update in background** is enabled. Homebrew installs upgrade via `brew update-reset` + `brew upgrade --cask draftback`; DMG installs download and verify the release DMG before swapping the app and relaunching.
+
+---
+
+## Quick Start (Windows 10/11 — x64 & ARM64)
+
+Download the latest installer (`Draftback-vX.Y.Z-windows-<arch>-setup.exe`) or portable ZIP from [GitHub Releases](https://github.com/sonnguyen2000-github/draftback/releases/latest):
+
+- Installs per-user to `%LOCALAPPDATA%\Programs\Draftback` (no Administrator privileges required).
+- `draftback-daemon.exe` idles in the System Tray (**~4 MB Private RAM**); press **`Ctrl+Shift+D`** or click the tray icon to open `draftback-ui.exe` (`iced` Pure Rust UI).
+- Optional **Capture Administrator windows** mode in Settings configures an elevated Scheduled Task (`RL HIGHEST`, 1-time UAC).
+- Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
 
 ---
 
@@ -148,17 +160,45 @@ cargo run -p draftback-cli -- prune
 
 ---
 
+## Privacy Policy
+
+Draftback is an **offline-first, zero-telemetry** desktop application:
+
+- **No data collection or transmission**: Draftback does not collect, store remotely, or transmit any user text, keystrokes, window titles, analytics, crash reports, or personal information.
+- **100% local encrypted storage**: All captured drafts remain on your device in an AES-256 SQLCipher database (`drafts.db`), encrypted with a randomly generated key stored in your OS credential store (macOS Keychain or Windows Credential Manager).
+- **Strict input filtering**: Password fields (`AXSecureTextField` on macOS, `UIA IsPassword` on Windows) and password managers (`1Password`, `Bitwarden`, `KeePass`, `KeePassXC`, `Keychain Access`, `CredentialUIBroker`) are skipped before reading text or buffering keystrokes.
+- **Optional update check**: The only outbound network request is checking `https://github.com/sonnguyen2000-github/draftback/releases/latest` for newer versions.
+
+---
+
+## Code Signing Policy
+
+Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
+- **Scope**: Applies to official Windows release binaries and installers (`draftback-daemon.exe`, `draftback-ui.exe`, `draftback.exe`, and `Draftback-v*-windows-*-setup.exe`).
+- **Build & Provenance**: Signed Windows releases are built exclusively from tagged commits on `main` via the public GitHub Actions workflow [`.github/workflows/windows-release.yml`](.github/workflows/windows-release.yml).
+- **Roles**:
+  - **Committers & Reviewers**: Repository maintainers (`sonnguyen2000-github`).
+  - **Approvers**: Project owner (`sonnguyen2000-github`).
+
+---
+
 ## Workspace Layout
 
 | Path | Responsibility |
 | --- | --- |
 | [`crates/core`](crates/core) | Domain types, `PrivacyConfig`, `DraftDebouncer`, `vi` Telex/VNI decoder, `DraftStore` (SQLCipher + FTS5), settings persistence |
 | [`crates/platform-macos`](crates/platform-macos) | macOS `AXUIElement` capture, `CGWindowList` focus resolution, `CGEventTap`, app icons |
+| [`crates/platform-windows`](crates/platform-windows) | Windows `IUIAutomation` capture, `WH_KEYBOARD_LL` fallback, `HKL`/IME detection |
+| [`crates/win-ipc`](crates/win-ipc) | NDJSON IPC protocol & per-user Named Pipe transport (`\\.\pipe\draftback-<USER_SID>`) |
+| [`crates/win-daemon`](crates/win-daemon) | Windows daemon (`draftback-daemon.exe`): System Tray, `Ctrl+Shift+D`, capture, Task Scheduler, updater |
+| [`crates/win-ui`](crates/win-ui) | On-demand Pure Rust (`iced` + `tiny-skia`) Windows UI helper (`draftback-ui.exe`) |
 | [`crates/ffi`](crates/ffi) | C-ABI static library (`draftback-ffi`) consumed by the native Swift daemon |
 | [`crates/cli`](crates/cli) | Headless CLI (`status`, `prompt`, `snapshot`, `watch`, `history`, `search`, `prune`) |
 | [`apps/macos-swift`](apps/macos-swift) | Current native macOS app: AppKit daemon (`DraftbackDaemon`) + on-demand SwiftUI helper (`DraftbackUI`), stable signing, auto-update, Support sheet |
 | [`crates/app`](crates/app) | Legacy Tauri v2 menu bar prototype (kept for reference) |
 | [`scripts/build-macos-release.sh`](scripts/build-macos-release.sh) | Signed `Draftback.app` + styled DMG + `.sha256` release builder |
+| [`scripts/build-windows-release.ps1`](scripts/build-windows-release.ps1) | Windows NSIS `setup.exe` + `portable.zip` + `.sha256` release builder |
 
 ---
 
@@ -181,7 +221,7 @@ cargo test --workspace
 - [x] Pre-built signed `.dmg` / Homebrew Cask distribution
 - [x] Stable-signed auto-update (manual CTA + opt-in background auto-install with progress & cleanup)
 - [x] PayPal + VietQR donation support (About sheet + README + GitHub FUNDING.yml)
-- [ ] Windows backend (`UIAutomation` + `SetWindowsHookEx`)
+- [x] Windows backend (`IUIAutomation` + `WH_KEYBOARD_LL`, 2-process Pure Rust daemon + `iced` UI, NSIS installer)
 - [ ] Linux backend (`AT-SPI2` / `evdev`)
 
 ---
