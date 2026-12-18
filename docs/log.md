@@ -261,3 +261,7 @@
 
 44. **Landing page polish: responsive layout, copyable Homebrew command, branded QR cards**
     - *Details*: `docs/index.html` fixed hero icon centering (`display:block; margin:0 auto`), made Homebrew command wrap in a visible copyable 3-line block with clipboard fallback, redesigned Support section with equal-width QR cards using branded composite QR images (`paypal-qr.png` + `vietqr.png`, generated offline with PayPal / Techcombank logo chip and verified decodable), and improved mobile breakpoints (no horizontal overflow, 2-column QR grid, stacked footer/brew box). `docs/assets/app-icon.png` re-evaluated; README QR images reuse updated branded assets.
+
+
+45. **Migrate landing site from GitHub Pages to Cloudflare Pages**
+    - *Details*: User connected Cloudflare Pages project `draftback` to GitHub repo (`main`, build command empty, output directory `docs`); production deployment `8a1834bf-1dc2-4873-8d99-f279ceea9c26` built successfully and is live at https://draftback.pages.dev/ (HTTP 200, latest `index.html` with branded QR cards/copy button). Unpublished GitHub Pages (`DELETE /pages`) to stop `pages-build-deployment` Actions, updated repo homepage to Cloudflare URL, and switched README website badge link from `github.io` to `draftback.pages.dev`. Windows workflows remain manually disabled/manual-only.
