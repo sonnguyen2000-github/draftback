@@ -482,47 +482,51 @@ struct ContentView: View {
 
     private var draftsView: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                HStack(spacing: 6) {
-                    Image(systemName: "magnifyingglass")
-                        .foregroundStyle(.secondary)
-                        .font(.system(size: 12))
-                    TextField("Search saved drafts...", text: $model.searchQuery)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 13))
-                        .focused($searchFocused)
-                        .onChange(of: model.searchQuery) { _, _ in
-                            model.refreshDrafts()
-                        }
-                        .onKeyPress(.downArrow) {
-                            model.moveSelection(delta: 1)
-                            return .handled
-                        }
-                        .onKeyPress(.upArrow) {
-                            model.moveSelection(delta: -1)
-                            return .handled
-                        }
-                        .onSubmit {
-                            if model.copySelectedAndNotify() {
-                                onClose()
+            GlassEffectContainer(spacing: 8) {
+                HStack(spacing: 8) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "magnifyingglass")
+                            .foregroundStyle(.secondary)
+                            .font(.system(size: 12))
+                        TextField("Search saved drafts...", text: $model.searchQuery)
+                            .textFieldStyle(.plain)
+                            .font(.system(size: 13))
+                            .focused($searchFocused)
+                            .onChange(of: model.searchQuery) { _, _ in
+                                model.refreshDrafts()
+                            }
+                            .onKeyPress(.downArrow) {
+                                model.moveSelection(delta: 1)
+                                return .handled
+                            }
+                            .onKeyPress(.upArrow) {
+                                model.moveSelection(delta: -1)
+                                return .handled
+                            }
+                            .onSubmit {
+                                if model.copySelectedAndNotify() {
+                                    onClose()
+                                }
+                            }
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .glassEffect(.regular.interactive(), in: Capsule())
+
+                    if model.settings.show_advanced {
+                        Picker("", selection: $model.decodeMode) {
+                            ForEach(DecodeMode.allCases) { mode in
+                                Text(mode.label).tag(mode)
                             }
                         }
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
-
-                if model.settings.show_advanced {
-                    Picker("", selection: $model.decodeMode) {
-                        ForEach(DecodeMode.allCases) { mode in
-                            Text(mode.label).tag(mode)
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .fixedSize()
+                        .padding(2)
+                        .glassEffect(.regular.interactive(), in: Capsule())
+                        .onChange(of: model.decodeMode) { _, _ in
+                            model.refreshDrafts()
                         }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .fixedSize()
-                    .onChange(of: model.decodeMode) { _, _ in
-                        model.refreshDrafts()
                     }
                 }
             }
