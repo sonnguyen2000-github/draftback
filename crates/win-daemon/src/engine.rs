@@ -1,7 +1,6 @@
 //! Background hybrid capture worker, encrypted `DraftStore`, and IPC request dispatcher.
 
 use std::fs;
-use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -400,14 +399,7 @@ impl DaemonEngine {
                 if let Ok(exe) = std::env::current_exe() {
                     let uninstaller = exe.with_file_name("Uninstall.exe");
                     if uninstaller.exists() {
-                        let cmd_line = format!(
-                            "timeout /t 1 /nobreak >nul & \"{}\" /S",
-                            uninstaller.display()
-                        );
-                        let _ = std::process::Command::new("cmd.exe")
-                            .args(["/c", &cmd_line])
-                            .creation_flags(0x0800_0000)
-                            .spawn();
+                        let _ = std::process::Command::new(&uninstaller).spawn();
                     }
                 }
                 (self.on_quit)();

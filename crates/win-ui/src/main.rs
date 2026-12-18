@@ -1020,10 +1020,10 @@ impl App {
         column![top_controls, split].spacing(10).height(Length::Fill).into()
     }
 
-    fn view_settings(&self, _dark: bool) -> Element<'_, Message> {
+    fn view_settings(&self, dark: bool) -> Element<'_, Message> {
         let stats_line = if let Some(ref st) = self.stats {
             format!(
-                "Stored: {} drafts · Text: {} · DB file: {}",
+                "{} drafts · Text {} · DB {}",
                 st.draft_count,
                 format::format_bytes(st.total_text_bytes as u64),
                 format::format_bytes(st.db_file_bytes)
@@ -1034,7 +1034,7 @@ impl App {
 
         let clear_ctrl: Element<'_, Message> = if self.confirm_clear_all {
             row![
-                button(text("Confirm Clear All?").size(12))
+                button(text("Confirm Clear?").size(12))
                     .padding([6, 12])
                     .on_press(Message::ConfirmClearAll)
                     .style(button::danger),
@@ -1052,102 +1052,266 @@ impl App {
                 .into()
         };
 
-        scrollable(
+        let uninstall_ctrl: Element<'_, Message> = if self.confirm_uninstall {
+            row![
+                button(text("Confirm Uninstall?").size(12))
+                    .padding([6, 12])
+                    .on_press(Message::ConfirmUninstall)
+                    .style(button::danger),
+                button(text("Cancel").size(12))
+                    .padding([6, 10])
+                    .on_press(Message::CancelUninstall),
+            ]
+            .spacing(6)
+            .into()
+        } else {
+            button(text("Uninstall").size(12))
+                .padding([6, 14])
+                .on_press(Message::RequestUninstall)
+                .style(button::danger)
+                .into()
+        };
+
+        let muted = Color::from_rgb8(130, 130, 140);
+        let div_color = if dark {
+            Color::from_rgba(1.0, 1.0, 1.0, 0.08)
+        } else {
+            Color::from_rgba(0.0, 0.0, 0.0, 0.08)
+        };
+        let divider = move || -> Element<'_, Message> {
+            container(horizontal_space())
+                .width(Length::Fill)
+                .height(Length::Fixed(1.0))
+                .style(move |_| container::Style {
+                    background: Some(Background::Color(div_color)),
+                    ..Default::default()
+                })
+                .into()
+        };
+
+        fn setting_row<'a>(
+            title: &'static str,
+            subtitle: String,
+            muted: Color,
+            control: Element<'a, Message>,
+        ) -> Element<'a, Message> {
+            row![
+                column![
+                    text(title).size(13),
+                    text(subtitle).size(11).color(muted),
+                ]
+                .spacing(2)
+                .width(Length::Fill),
+                control,
+            ]
+            .spacing(16)
+            .align_y(Alignment::Center)
+            .into()
+        }
+
+        fn section_card<'a>(
+            dark: bool,
+            danger: bool,
+            body: Element<'a, Message>,
+        ) -> Element<'a, Message> {
+            let bg = if dark {
+                Color::from_rgb8(34, 34, 38)
+            } else {
+                Color::WHITE
+            };
+            let border_color = if danger {
+                Color::from_rgba(0.94, 0.27, 0.27, 0.45)
+            } else if dark {
+                Color::from_rgba(1.0, 1.0, 1.0, 0.08)
+            } else {
+                Color::from_rgba(0.0, 0.0, 0.0, 0.10)
+            };
+            container(body)
+                .padding(14)
+                .width(Length::Fill)
+                .style(move |_| container::Style {
+                    background: Some(Background::Color(bg)),
+                    border: Border {
+                        radius: 10.0.into(),
+                        width: 1.0,
+                        color: border_color,
+                    },
+                    ..Default::default()
+                })
+                .into()
+        }
+
+        let storage_card = section_card(
+            dark,
+            false,
             column![
-                text("Retention & Storage").size(16),
-                text(stats_line).size(12).color(Color::from_rgb8(130, 130, 140)),
-                row![
-                    text("Retention TTL (hours):").width(Length::Fixed(180.0)),
+                setting_row(
+                    "Retention TTL (hours)",
+                    "Automatically delete drafts older than this window (1–720)".to_string(),
+                    muted,
                     text_input("48", &self.ttl_input)
                         .on_input(Message::TtlChanged)
-                        .width(Length::Fixed(90.0)),
-                ]
-                .align_y(Alignment::Center)
-                .spacing(10),
-                row![
-                    text("Max Disk (MB):").width(Length::Fixed(180.0)),
+                        .width(Length::Fixed(80.0))
+                        .into(),
+                ),
+                divider(),
+                setting_row(
+                    "Max Disk (MB)",
+                    "Database size cap before oldest drafts are pruned (1–1024)".to_string(),
+                    muted,
                     text_input("50", &self.disk_input)
                         .on_input(Message::MaxDiskChanged)
-                        .width(Length::Fixed(90.0)),
-                ]
-                .align_y(Alignment::Center)
-                .spacing(10),
-                row![
-                    text("Max RAM Cache (MB):").width(Length::Fixed(180.0)),
+                        .width(Length::Fixed(80.0))
+                        .into(),
+                ),
+                divider(),
+                setting_row(
+                    "Max RAM Cache (MB)",
+                    "SQLite page cache budget (2–256)".to_string(),
+                    muted,
                     text_input("16", &self.ram_input)
                         .on_input(Message::MaxRamChanged)
-                        .width(Length::Fixed(90.0)),
-                ]
-                .align_y(Alignment::Center)
-                .spacing(10),
-                row![
-                    button(text("Prune Now").size(12))
-                        .padding([6, 12])
-                        .on_press(Message::PruneNow),
-                    clear_ctrl,
-                ]
-                .spacing(10),
-                text("Windows Integration & Capture").size(16),
-                toggler(self.settings.open_at_login)
-                    .label("Open at login (HKCU Run)")
-                    .on_toggle(Message::ToggleOpenAtLogin),
-                toggler(self.settings.run_elevated)
-                    .label("Capture Administrator windows (Elevated Scheduled Task)")
-                    .on_toggle(Message::ToggleRunElevated),
-                toggler(self.settings.auto_update)
-                    .label("Auto-install verified GitHub Releases updates")
-                    .on_toggle(Message::ToggleAutoUpdate),
-                toggler(self.settings.ignore_option_shortcuts)
-                    .label("Ignore Alt-modified keyboard shortcuts")
-                    .on_toggle(Message::ToggleIgnoreAlt),
-                toggler(self.settings.show_advanced)
-                    .label("Show advanced decoder tabs (Telex / VNI / Korean / Japanese)")
-                    .on_toggle(Message::ToggleShowAdvanced),
-                text("Appearance & Decoder").size(16),
-                row![
-                    text("Theme:").width(Length::Fixed(180.0)),
+                        .width(Length::Fixed(80.0))
+                        .into(),
+                ),
+                divider(),
+                setting_row(
+                    "Vault Usage",
+                    stats_line,
+                    muted,
+                    row![
+                        button(text("Prune Now").size(12))
+                            .padding([6, 12])
+                            .on_press(Message::PruneNow),
+                        clear_ctrl,
+                    ]
+                    .spacing(8)
+                    .into(),
+                ),
+            ]
+            .spacing(10)
+            .into(),
+        );
+
+        let windows_card = section_card(
+            dark,
+            false,
+            column![
+                setting_row(
+                    "Open at login",
+                    "Start Draftback automatically when signing in to Windows".to_string(),
+                    muted,
+                    toggler(self.settings.open_at_login)
+                        .on_toggle(Message::ToggleOpenAtLogin)
+                        .into(),
+                ),
+                divider(),
+                setting_row(
+                    "Capture Administrator windows",
+                    "Use an elevated Scheduled Task (prompts UAC once when toggled)".to_string(),
+                    muted,
+                    toggler(self.settings.run_elevated)
+                        .on_toggle(Message::ToggleRunElevated)
+                        .into(),
+                ),
+                divider(),
+                setting_row(
+                    "Auto-update",
+                    "Automatically install SHA-256 verified GitHub Releases".to_string(),
+                    muted,
+                    toggler(self.settings.auto_update)
+                        .on_toggle(Message::ToggleAutoUpdate)
+                        .into(),
+                ),
+                divider(),
+                setting_row(
+                    "Ignore Alt shortcuts",
+                    "Skip Alt-modified hotkeys in hardware keystroke fallback".to_string(),
+                    muted,
+                    toggler(self.settings.ignore_option_shortcuts)
+                        .on_toggle(Message::ToggleIgnoreAlt)
+                        .into(),
+                ),
+                divider(),
+                setting_row(
+                    "Show advanced decoders",
+                    "Display Telex, VNI, Korean, and Japanese mode tabs in Drafts".to_string(),
+                    muted,
+                    toggler(self.settings.show_advanced)
+                        .on_toggle(Message::ToggleShowAdvanced)
+                        .into(),
+                ),
+            ]
+            .spacing(10)
+            .into(),
+        );
+
+        let appearance_card = section_card(
+            dark,
+            false,
+            column![
+                setting_row(
+                    "Theme",
+                    "Match Windows system theme or force Light / Dark".to_string(),
+                    muted,
                     pick_list(
                         THEME_CHOICES,
                         Some(ThemeChoice(self.settings.theme)),
                         Message::SelectTheme
-                    ),
-                ]
-                .align_y(Alignment::Center)
-                .spacing(10),
-                row![
-                    text("Default Fallback Decoder:").width(Length::Fixed(180.0)),
+                    )
+                    .width(Length::Fixed(180.0))
+                    .into(),
+                ),
+                divider(),
+                setting_row(
+                    "Default Fallback Decoder",
+                    "Decoder used when Drafts is set to Auto".to_string(),
+                    muted,
                     pick_list(
                         DECODER_CHOICES,
                         Some(DecoderChoice(self.settings.fallback_decoder)),
                         Message::SelectDefaultDecoder
-                    ),
-                ]
-                .align_y(Alignment::Center)
-                .spacing(10),
-                text("Uninstall").size(16),
-                if self.confirm_uninstall {
-                    row![
-                        button(text("Confirm Uninstall?").size(12))
-                            .padding([6, 12])
-                            .on_press(Message::ConfirmUninstall)
-                            .style(button::danger),
-                        button(text("Cancel").size(12))
-                            .padding([6, 10])
-                            .on_press(Message::CancelUninstall),
-                    ]
-                    .spacing(8)
-                } else {
-                    row![
-                        button(text("Uninstall Draftback").size(12))
-                            .padding([6, 12])
-                            .on_press(Message::RequestUninstall)
-                            .style(button::danger),
-                    ]
-                },
+                    )
+                    .width(Length::Fixed(180.0))
+                    .into(),
+                ),
             ]
-            .spacing(12)
-            .padding(8),
+            .spacing(10)
+            .into(),
+        );
+
+        let danger_card = section_card(
+            dark,
+            true,
+            setting_row(
+                "Uninstall Draftback",
+                "Remove app, shortcuts, Credential Manager key, and all local drafts".to_string(),
+                muted,
+                uninstall_ctrl,
+            ),
+        );
+
+        scrollable(
+            column![
+                text("Storage & Retention").size(14).color(muted),
+                storage_card,
+                text("Windows Integration & Capture").size(14).color(muted),
+                windows_card,
+                text("Appearance & Decoder").size(14).color(muted),
+                appearance_card,
+                text("Danger Zone").size(14).color(Color::from_rgb8(239, 68, 68)),
+                danger_card,
+            ]
+            .spacing(8)
+            .padding(iced::Padding {
+                top: 4.0,
+                right: 14.0,
+                bottom: 16.0,
+                left: 4.0,
+            })
+            .width(Length::Fill),
         )
+        .width(Length::Fill)
         .height(Length::Fill)
         .into()
     }

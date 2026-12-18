@@ -109,6 +109,9 @@ Section "Uninstall"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
 
+  ; Remove local encrypted vault & settings
+  RMDir /r "$LOCALAPPDATA\com.draftback.draftback"
+
   Delete "$SMPROGRAMS\Draftback\Draftback.lnk"
   Delete "$SMPROGRAMS\Draftback\Draftback Daemon.lnk"
   Delete "$SMPROGRAMS\Draftback\Uninstall Draftback.lnk"
