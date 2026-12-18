@@ -716,6 +716,15 @@ struct ContentView: View {
         .background(.blue.opacity(0.08))
     }
 
+    private func settingLabel(_ title: String, subtitle: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+            Text(subtitle)
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+        }
+    }
+
     private var settingsView: some View {
         VStack(spacing: 0) {
             if model.updateAvailable {
@@ -724,85 +733,133 @@ struct ContentView: View {
             }
 
             Form {
-                Section("Appearance") {
-                    Picker("Theme", selection: $model.settings.theme) {
+                Section("Storage & Retention") {
+                    TextField("Retention TTL (hours)", value: $model.settings.ttl_hours, format: .number)
+                        .multilineTextAlignment(.trailing)
+                        .onChange(of: model.settings.ttl_hours) { _, _ in
+                            scheduleNumberSave()
+                        }
+
+                    TextField("Disk Limit (MB)", value: $model.settings.max_disk_mb, format: .number)
+                        .multilineTextAlignment(.trailing)
+                        .onChange(of: model.settings.max_disk_mb) { _, _ in
+                            scheduleNumberSave()
+                        }
+
+                    TextField("Data Cache Limit (MB)", value: $model.settings.max_ram_cache_mb, format: .number)
+                        .multilineTextAlignment(.trailing)
+                        .onChange(of: model.settings.max_ram_cache_mb) { _, _ in
+                            scheduleNumberSave()
+                        }
+
+                    LabeledContent {
+                        HStack(spacing: 8) {
+                            Button("Prune Now") {
+                                model.pruneNow()
+                            }
+
+                            if clearArmed {
+                                Button("Cancel") {
+                                    clearArmed = false
+                                }
+                                Button("Confirm Clear?", role: .destructive) {
+                                    clearArmed = false
+                                    model.clearAll()
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .tint(.red)
+                            } else {
+                                Button("Clear All", role: .destructive) {
+                                    clearArmed = true
+                                    Task { @MainActor in
+                                        try? await Task.sleep(for: .seconds(4))
+                                        clearArmed = false
+                                    }
+                                }
+                            }
+                        }
+                    } label: {
+                        settingLabel(
+                            "Vault Usage",
+                            subtitle: "Drafts: \(model.storageStats.draft_count) · Text: \(formatBytes(model.storageStats.total_text_bytes)) · DB: \(formatBytes(Int(model.storageStats.db_file_bytes)))"
+                        )
+                    }
+                }
+
+                Section("General & Capture") {
+                    Toggle(isOn: $model.settings.open_at_login) {
+                        settingLabel(
+                            "Open at login",
+                            subtitle: "Start Draftback automatically when signing in to macOS"
+                        )
+                    }
+                    .onChange(of: model.settings.open_at_login) { _, enabled in
+                        model.saveSettings(
+                            hint: enabled ? "Open at login enabled" : "Open at login disabled"
+                        )
+                    }
+
+                    Toggle(isOn: $model.settings.show_dock_icon) {
+                        settingLabel(
+                            "Show Dock icon",
+                            subtitle: "Keep Draftback visible in the Dock and Cmd+Tab switcher"
+                        )
+                    }
+                    .onChange(of: model.settings.show_dock_icon) { _, _ in
+                        model.saveSettings()
+                    }
+
+                    Toggle(isOn: $model.settings.show_advanced) {
+                        settingLabel(
+                            "Show advanced details",
+                            subtitle: "Display Telex, VNI, Korean, and Japanese decoder tabs in Drafts"
+                        )
+                    }
+                    .onChange(of: model.settings.show_advanced) { _, _ in
+                        model.saveSettings()
+                    }
+
+                    Toggle(isOn: $model.settings.ignore_option_shortcuts) {
+                        settingLabel(
+                            "Ignore Option (⌥) shortcuts",
+                            subtitle: "Skip Option-modified hotkeys in hardware keystroke fallback"
+                        )
+                    }
+                    .onChange(of: model.settings.ignore_option_shortcuts) { _, _ in
+                        model.saveSettings()
+                    }
+                }
+
+                Section("Appearance & Decoder") {
+                    Picker(selection: $model.settings.theme) {
                         ForEach(ThemePreference.allCases) { theme in
                             Text(theme.label).tag(theme)
                         }
+                    } label: {
+                        settingLabel(
+                            "Theme",
+                            subtitle: "Match macOS appearance or force Light / Dark"
+                        )
                     }
                     .pickerStyle(.segmented)
                     .onChange(of: model.settings.theme) { _, _ in
                         model.saveSettings(hint: "Theme saved")
                     }
 
-                    Toggle(
-                        "Show advanced details",
-                        isOn: $model.settings.show_advanced
-                    )
-                    .onChange(of: model.settings.show_advanced) { _, _ in
-                        model.saveSettings()
-                    }
-
-                    Toggle(
-                        "Show Dock icon",
-                        isOn: $model.settings.show_dock_icon
-                    )
-                    .onChange(of: model.settings.show_dock_icon) { _, _ in
-                        model.saveSettings()
-                    }
-
-                    Toggle(
-                        "Open at login",
-                        isOn: $model.settings.open_at_login
-                    )
-                    .onChange(of: model.settings.open_at_login) { _, enabled in
-                        model.saveSettings(
-                            hint: enabled ? "Open at login enabled" : "Open at login disabled"
-                        )
-                    }
-                }
-
-                Section("Capture & Privacy") {
-                    Picker("Fallback language", selection: $model.settings.fallback_decoder) {
+                    Picker(selection: $model.settings.fallback_decoder) {
                         ForEach(FallbackDecoderPreference.allCases) { pref in
                             Text(pref.label).tag(pref)
                         }
+                    } label: {
+                        settingLabel(
+                            "Default Fallback Decoder",
+                            subtitle: "Decoder used when Drafts is set to Auto"
+                        )
                     }
                     .onChange(of: model.settings.fallback_decoder) { _, _ in
                         model.saveSettings(hint: "Fallback language saved")
                         model.refreshDrafts()
                     }
-
-                    Toggle(
-                        "Ignore Option (⌥) shortcuts in fallback",
-                        isOn: $model.settings.ignore_option_shortcuts
-                    )
-                    .onChange(of: model.settings.ignore_option_shortcuts) { _, _ in
-                        model.saveSettings()
-                    }
-                }
-
-                Section("Storage & Data Cache Limits") {
-                    TextField("Retention TTL (hours)", value: $model.settings.ttl_hours, format: .number)
-                        .onChange(of: model.settings.ttl_hours) { _, _ in
-                            scheduleNumberSave()
-                        }
-
-                    TextField("Disk Limit (MB)", value: $model.settings.max_disk_mb, format: .number)
-                        .onChange(of: model.settings.max_disk_mb) { _, _ in
-                            scheduleNumberSave()
-                        }
-
-                    TextField("Data Cache Limit (MB)", value: $model.settings.max_ram_cache_mb, format: .number)
-                        .onChange(of: model.settings.max_ram_cache_mb) { _, _ in
-                            scheduleNumberSave()
-                        }
-
-                    Text(
-                        "Drafts: \(model.storageStats.draft_count) · Text: \(formatBytes(model.storageStats.total_text_bytes)) · DB: \(formatBytes(Int(model.storageStats.db_file_bytes)))"
-                    )
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.secondary)
                 }
 
                 Section("Updates") {
@@ -854,72 +911,70 @@ struct ContentView: View {
                         }
                         .disabled(model.updateChecking || model.updateInstalling)
                     }
-                    Toggle(
-                        "Auto-update in background (install & restart)",
-                        isOn: $model.settings.auto_update
-                    )
+                    Toggle(isOn: $model.settings.auto_update) {
+                        settingLabel(
+                            "Auto-update in background",
+                            subtitle: "Checks GitHub Releases every 6h and installs silently via Homebrew or verified DMG"
+                        )
+                    }
                     .onChange(of: model.settings.auto_update) { _, enabled in
                         model.saveSettings(
                             hint: enabled ? "Auto-update enabled" : "Auto-update disabled"
                         )
                     }
-                    Text("Checks GitHub Releases for new versions. No draft data is sent. Updates run silently via Homebrew Cask or by downloading and verifying the DMG. When auto-update is on, Draftback checks periodically (at launch and every 6 hours) and installs + restarts automatically when a newer version is available.")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
+                }
+
+                Section {
+                    LabeledContent {
+                        HStack(spacing: 8) {
+                            if uninstallArmed {
+                                Button("Cancel") {
+                                    uninstallArmed = false
+                                    model.settingsHint = ""
+                                }
+                                Button("Confirm Uninstall?", role: .destructive) {
+                                    uninstallArmed = false
+                                    model.uninstallCompletely()
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .tint(.red)
+                            } else {
+                                Button("Uninstall", role: .destructive) {
+                                    uninstallArmed = true
+                                    model.settingsHint = "Click Confirm Uninstall? to delete app & all data"
+                                    Task { @MainActor in
+                                        try? await Task.sleep(for: .seconds(5))
+                                        uninstallArmed = false
+                                    }
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .tint(.red)
+                            }
+                        }
+                    } label: {
+                        settingLabel(
+                            "Uninstall Draftback",
+                            subtitle: "Remove Draftback.app, LaunchAgent, Keychain key, TCC permissions, and all local drafts"
+                        )
+                    }
+                } header: {
+                    Text("Danger Zone")
+                        .foregroundStyle(.red)
                 }
             }
             .formStyle(.grouped)
 
-            Divider()
-
-            HStack(spacing: 8) {
-                Button("Prune Now") {
-                    model.pruneNow()
-                }
-
-                Button(role: .destructive) {
-                    if !clearArmed {
-                        clearArmed = true
-                        Task { @MainActor in
-                            try? await Task.sleep(for: .seconds(4))
-                            clearArmed = false
-                        }
-                    } else {
-                        clearArmed = false
-                        model.clearAll()
-                    }
-                } label: {
-                    Text(clearArmed ? "Confirm Clear All?" : "Clear All")
-                }
-
-                Spacer()
-
-                if !model.settingsHint.isEmpty {
+            if !model.settingsHint.isEmpty {
+                Divider()
+                HStack {
                     Text(model.settingsHint)
                         .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
+                    Spacer()
                 }
-
-                Button(role: .destructive) {
-                    if !uninstallArmed {
-                        uninstallArmed = true
-                        model.settingsHint = "Click again to delete app & all data"
-                        Task { @MainActor in
-                            try? await Task.sleep(for: .seconds(5))
-                            uninstallArmed = false
-                        }
-                    } else {
-                        uninstallArmed = false
-                        model.uninstallCompletely()
-                    }
-                } label: {
-                    Text(uninstallArmed ? "Confirm Uninstall?" : "Uninstall")
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(.red)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
         }
     }
 
