@@ -25,7 +25,12 @@ fn main() -> ExitCode {
                 run_macos(cmd, debug, decode_mode)
             }
 
-            #[cfg(not(target_os = "macos"))]
+            #[cfg(target_os = "windows")]
+            {
+                run_windows(cmd, debug, decode_mode)
+            }
+
+            #[cfg(not(any(target_os = "macos", target_os = "windows")))]
             {
                 let _ = (cmd, debug, decode_mode);
                 println!("draftback: no platform capture backend configured for this OS");
@@ -343,6 +348,215 @@ fn run_macos(cmd: Option<&str>, debug: bool, decode_mode: DecodeMode) -> ExitCod
                         );
                         return ExitCode::from(1);
                     }
+                    Err(err) => {
+                        eprintln!("warning: {err}");
+                    }
+                }
+
+                let flush_now_ms = current_timestamp_ms();
+                if let Some(flushed) = debouncer.flush_due(flush_now_ms) {
+                    handle_ax_flush(&flushed, store.as_mut());
+                }
+                if let Some(flushed) = keystroke_buffer.flush_due(flush_now_ms) {
+                    handle_fallback_flush(decode_mode, &flushed, store.as_mut());
+                }
+
+                if flush_now_ms.saturating_sub(last_prune_ms) >= 60_000 {
+                    if let Some(s) = store.as_mut()
+                        && let Err(err) = s.prune(flush_now_ms)
+                    {
+                        eprintln!("warning: periodic prune failed: {err}");
+                    }
+                    last_prune_ms = flush_now_ms;
+                }
+
+                thread::sleep(Duration::from_millis(100));
+            }
+        }
+        Some(other) => {
+            eprintln!("unknown subcommand: {other}");
+            eprintln!(
+                "usage: draftback [status|prompt|snapshot|watch|history|search|prune] [--debug] [--telex|--vni|--raw]"
+            );
+            ExitCode::from(2)
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn run_windows(cmd: Option<&str>, debug: bool, decode_mode: DecodeMode) -> ExitCode {
+    let capture = draftback_windows::WindowsCapture::new();
+
+    match cmd {
+        None | Some("status") => {
+            let status = capture.permission_status();
+            let elevated = capture.is_elevated();
+            println!(
+                "draftback backend: {} (accessibility: {}, input_monitoring: {}, elevated: {})",
+                capture.name(),
+                status.accessibility,
+                status.input_monitoring,
+                elevated
+            );
+            if !elevated {
+                println!(
+                    "note: running as standard user; elevated (Administrator) windows are skipped by Windows UIPI"
+                );
+            }
+            ExitCode::SUCCESS
+        }
+        Some("prompt") => {
+            let status = capture.permission_status();
+            println!(
+                "windows capture ready (accessibility: {}, input_monitoring: {}, elevated: {})",
+                status.accessibility,
+                status.input_monitoring,
+                capture.is_elevated()
+            );
+            ExitCode::SUCCESS
+        }
+        Some("snapshot") => {
+            let privacy = PrivacyConfig::default();
+            if debug {
+                match capture.inspect_focus(&privacy) {
+                    Ok(Some(diag)) => println!("debug focus: {diag:?}"),
+                    Ok(None) => println!("debug focus: none"),
+                    Err(err) => eprintln!("debug focus error: {err}"),
+                }
+            }
+            match capture.capture_snapshot(&privacy) {
+                Ok(Some(event)) => {
+                    print_event("uia", &event);
+                    ExitCode::SUCCESS
+                }
+                Ok(None) => {
+                    println!("no active text input snapshot (or blocked by privacy/UIPI rules)");
+                    ExitCode::SUCCESS
+                }
+                Err(err) => {
+                    eprintln!("error: {err}");
+                    ExitCode::from(1)
+                }
+            }
+        }
+        Some("watch") => {
+            let mut store = match DraftStore::open_default(RetentionConfig::default()) {
+                Ok(mut s) => {
+                    if let Err(err) = s.prune(current_timestamp_ms()) {
+                        eprintln!("warning: initial prune failed: {err}");
+                    }
+                    Some(s)
+                }
+                Err(err) => {
+                    eprintln!("warning: encrypted store unavailable ({err}); running without persistence");
+                    None
+                }
+            };
+
+            let privacy = PrivacyConfig::default();
+            let mut debouncer = DraftDebouncer::new(600);
+            let mut keystroke_buffer = KeystrokeBuffer::new(600, DEFAULT_MAX_SNAPSHOT_BYTES);
+            let tap_handle = match capture.start_keystroke_tap(debug) {
+                Ok(handle) => Some(handle),
+                Err(err) => {
+                    eprintln!("notice: keystroke fallback disabled ({err}); running UIA-only");
+                    None
+                }
+            };
+
+            let mut last_diag_key: Option<(u32, Option<String>, Option<String>, bool, bool, bool)> =
+                None;
+            let mut last_prune_ms = current_timestamp_ms();
+            let self_pid = std::process::id();
+            println!(
+                "watching focused text inputs (poll 100ms, debounce 600ms, fallback={}, mode={}, store={})...",
+                tap_handle.is_some(),
+                decode_mode.as_str(),
+                store.is_some()
+            );
+            let _ = io::stdout().flush();
+
+            loop {
+                let now_ms = current_timestamp_ms();
+                if debug && let Ok(Some(diag)) = capture.inspect_focus(&privacy) {
+                    let key = (
+                        diag.pid,
+                        diag.control_type.clone(),
+                        diag.class_name.clone(),
+                        diag.value_settable,
+                        diag.has_string_value,
+                        diag.blocked_by_privacy || diag.elevated_window_blocked,
+                    );
+                    if last_diag_key.as_ref() != Some(&key) {
+                        println!(
+                            "debug focus: pid={} app={:?} exe={:?} window={:?} type={:?} class={:?} pw={} settable={} has_str={} blocked={} elevated_blocked={}",
+                            diag.pid,
+                            diag.app_name,
+                            diag.bundle_id,
+                            diag.window_title,
+                            diag.control_type,
+                            diag.class_name,
+                            diag.is_password,
+                            diag.value_settable,
+                            diag.has_string_value,
+                            diag.blocked_by_privacy,
+                            diag.elevated_window_blocked
+                        );
+                        let _ = io::stdout().flush();
+                        last_diag_key = Some(key);
+                    }
+                }
+
+                match capture.poll_once(&privacy, self_pid) {
+                    Ok(draftback_windows::CaptureStep::Snapshot(CaptureEvent::TextSnapshot {
+                        context,
+                        text,
+                        ..
+                    })) => {
+                        if let Some(flushed) = keystroke_buffer.flush_now(now_ms) {
+                            handle_fallback_flush(decode_mode, &flushed, store.as_mut());
+                        }
+                        if let Some(tap) = tap_handle.as_ref() {
+                            let _ = tap.try_recv_all();
+                        }
+                        if let Some(flushed) = debouncer.observe(context, text, now_ms) {
+                            handle_ax_flush(&flushed, store.as_mut());
+                        }
+                    }
+                    Ok(draftback_windows::CaptureStep::FallbackContext(ctx)) => {
+                        if let Some(flushed) = debouncer.flush_now(now_ms) {
+                            handle_ax_flush(&flushed, store.as_mut());
+                        }
+                        if let Some(flushed) = keystroke_buffer.flush_if_app_changed(&ctx, now_ms) {
+                            handle_fallback_flush(decode_mode, &flushed, store.as_mut());
+                        }
+                        if let Some(tap) = tap_handle.as_ref() {
+                            for ev in tap.try_recv_all() {
+                                if let Some(flushed) =
+                                    keystroke_buffer.push_key(ctx.clone(), ev.key, ev.timestamp_ms)
+                                {
+                                    handle_fallback_flush(decode_mode, &flushed, store.as_mut());
+                                }
+                            }
+                        }
+                    }
+                    Ok(
+                        draftback_windows::CaptureStep::None
+                        | draftback_windows::CaptureStep::SelfApp
+                        | draftback_windows::CaptureStep::Blocked
+                        | draftback_windows::CaptureStep::ElevatedBlocked,
+                    ) => {
+                        if let Some(flushed) = debouncer.flush_now(now_ms) {
+                            handle_ax_flush(&flushed, store.as_mut());
+                        }
+                        if let Some(tap) = tap_handle.as_ref() {
+                            let _ = tap.try_recv_all();
+                        }
+                        if let Some(flushed) = keystroke_buffer.flush_now(now_ms) {
+                            handle_fallback_flush(decode_mode, &flushed, store.as_mut());
+                        }
+                    }
+                    Ok(draftback_windows::CaptureStep::Snapshot(_)) => {}
                     Err(err) => {
                         eprintln!("warning: {err}");
                     }

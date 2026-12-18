@@ -147,6 +147,8 @@ pub struct StorageSettings {
     #[serde(default)]
     pub open_at_login: bool,
     #[serde(default)]
+    pub run_elevated: bool,
+    #[serde(default)]
     pub auto_update: bool,
     #[serde(default)]
     pub theme: ThemePreference,
@@ -164,6 +166,7 @@ impl Default for StorageSettings {
             show_advanced: false,
             show_dock_icon: false,
             open_at_login: false,
+            run_elevated: false,
             auto_update: false,
             theme: ThemePreference::System,
             fallback_decoder: FallbackDecoderPreference::Auto,
@@ -182,6 +185,7 @@ impl StorageSettings {
             show_advanced: self.show_advanced,
             show_dock_icon: self.show_dock_icon,
             open_at_login: self.open_at_login,
+            run_elevated: self.run_elevated,
             auto_update: self.auto_update,
             theme: self.theme,
             fallback_decoder: self.fallback_decoder,
@@ -1024,6 +1028,7 @@ mod tests {
             show_advanced: true,
             show_dock_icon: true,
             open_at_login: true,
+            run_elevated: true,
             auto_update: true,
             theme: ThemePreference::Dark,
             fallback_decoder: FallbackDecoderPreference::Auto,
@@ -1040,18 +1045,20 @@ mod tests {
                 show_advanced: true,
                 show_dock_icon: true,
                 open_at_login: true,
+                run_elevated: true,
                 auto_update: true,
                 theme: ThemePreference::Dark,
                 fallback_decoder: FallbackDecoderPreference::Auto,
             }
         );
 
-        // Backward compatibility: JSON missing `ignore_option_shortcuts`, `show_advanced`, `theme`.
+        // Backward compatibility: JSON missing `ignore_option_shortcuts`, `show_advanced`, `theme`, `run_elevated`.
         fs::write(&path, r#"{"ttl_hours":24,"max_disk_mb":10,"max_ram_cache_mb":8}"#)
             .expect("write legacy json");
         let legacy = load_settings(&path);
         assert!(legacy.ignore_option_shortcuts);
         assert!(!legacy.show_advanced);
+        assert!(!legacy.run_elevated);
         assert!(!legacy.auto_update);
         assert_eq!(legacy.theme, ThemePreference::System);
 

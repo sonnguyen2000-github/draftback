@@ -1,0 +1,58 @@
+name: Windows CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  core-windows:
+    name: Test draftback-core (${{ matrix.target }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-pc-windows-msvc
+            test: true
+          - target: aarch64-pc-windows-msvc
+            test: false
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cache Cargo registry & build artifacts
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-${{ matrix.target }}-${{ hashFiles('**/Cargo.lock') }}
+
+      - name: Ensure Strawberry Perl & NASM (for vendored OpenSSL / SQLCipher)
+        shell: pwsh
+        run: |
+          if (-not (Get-Command perl -ErrorAction SilentlyContinue)) {
+            choco install -y strawberryperl
+          }
+          if (-not (Get-Command nasm -ErrorAction SilentlyContinue)) {
+            choco install -y nasm
+          }
+          "$env:ChocolateyInstall\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Run draftback-core tests (x64)
+        if: matrix.test
+        run: cargo test -p draftback-core --target ${{ matrix.target }}
+
+      - name: Check draftback-core compilation (ARM64)
+        if: ${{ !matrix.test }}
+        # Note: cross-compiling bundled-sqlcipher-vendored-openssl to ARM64 on an x64 runner
+        # uses MSVC ARM64 build tools; verify compilation cleanly here.
+        run: cargo check -p draftback-core --target ${{ matrix.target }}

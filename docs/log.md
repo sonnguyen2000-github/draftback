@@ -3,6 +3,17 @@
 ## Latest Verification
 
 - **Build**: `cargo check --workspace` — passed (**0 warnings**).
+- **Windows Phase 0 (`draftback-core` + CI)**:
+  - `cargo test -p draftback-core` (macOS): **32/32 passed** (including Windows case-insensitive `PrivacyConfig` denylist and `StorageSettings.run_elevated` backward-compat roundtrip).
+  - Added [.github/workflows/windows-ci.yml](file:///Volumes/T7/draftback/.github/workflows/windows-ci.yml) (`windows-latest`, `x86_64-pc-windows-msvc` test + `aarch64-pc-windows-msvc` check).
+  - OSMates `Windows 11` VM (`45F30231-B2E2-43B1-97A8-D596D91348B3`, Windows 11 Pro 26H2 ARM64):
+    - Installed VS 2022 Build Tools (`VC.Tools.ARM64` + Windows SDK), Rust `1.100.1` (`aarch64-pc-windows-msvc`), and Strawberry Perl `5.42.3`.
+    - `cargo test -p draftback-core` (`bundled-sqlcipher-vendored-openssl`): **32/32 passed** (`0.26s`).
+    - `cargo run -p draftback-cli -- history 5` (desktop session `sonnh`): exited `0` (`no drafts saved yet`), confirming Windows Credential Manager (`keyring` `wincred`) + `ProjectDirs` + SQLCipher DB initialization.
+- **Windows Phase 1 (`draftback-windows` + `draftback-cli`)**:
+  - Added [crates/platform-windows/src/lib.rs](file:///Volumes/T7/draftback/crates/platform-windows/src/lib.rs) (`window.rs`, `uia.rs`, `keyboard_hook.rs`, `ime.rs`) and wired `run_windows` into [crates/cli/src/main.rs](file:///Volumes/T7/draftback/crates/cli/src/main.rs).
+  - macOS: `cargo check --workspace` (**0 warnings**), `cargo test -p draftback-core -p draftback-windows`: **36/36 passed** (`32` core + `4` platform-windows).
+  - Windows 11 ARM64 VM: `cargo test -p draftback-windows` (**4/4 passed**) + `cargo build -p draftback-cli` succeeded (`0` errors); `draftback.exe status` reported `windows-uia (accessibility: true, input_monitoring: true, elevated: false)`; live `draftback.exe watch --debug` + `osmates:type_text` captured both `[fallback/telex]` (`WH_KEYBOARD_LL` on `explorer.exe`) and `[ax]` (`IUIAutomation` `RichEditD2DPT` on `Notepad.exe`), persisted to encrypted SQLCipher `drafts.db`, and verified via `draftback.exe history 5` and `draftback.exe search uia`.
 - **Unit tests**: `cargo test --workspace` — passed (**48/48**):
   - `draftback-core`: **31/31** (`PrivacyConfig` rules, `DraftDebouncer` baseline-on-focus / debounce / context-switch / dynamic-title merge / clear-on-submit flush / 64 KiB cap / empty text, `decode_vietnamese` & `decode_fallback` Auto/Raw/Telex/VNI/Korean2Set/JapaneseRomaji, `resolve_decode_mode_for_input_source` incl. `XKey`/`GoTiengViet`/`VNKey`, `KeystrokeBuffer` dynamic-title merge / `flush_if_app_changed` / cross-flush leading `Backspace`, `rescue_fast_submit_keys`, and `DraftStore` SQLCipher encryption / `input_source_id` migration & session split / cross-flush `Backspace` trimming / FTS5 Vietnamese search / TTL+cap pruning / `StorageSettings` incl. `show_dock_icon`, `open_at_login`, `fallback_decoder` / `stats` + `clear_all`).
   - `draftback-macos`: **10/10** (`is_secure_role`, `is_self_app` incl. `DraftbackUI`, `needs_manual_accessibility`, `is_code_editor`, `is_terminal_app`, `is_terminal_element`, `prefers_keystroke_fallback`, `is_text_input_role`, `is_hardware_key_event`, `map_keycode_to_input`, `app_icon_png_bytes` < 32 KiB).

@@ -18,6 +18,7 @@ Local-first (drafts stay 100% on-device), open-source desktop draft-recovery dae
 | [Cargo.toml](file:///Volumes/T7/draftback/Cargo.toml) | Workspace manifest (`edition = "2024"`, `resolver = "3"`) |
 | [AGENTS.md](file:///Volumes/T7/draftback/AGENTS.md) | Always-loaded invariants, doc pointers, and agent skill config |
 | [docs/plan.md](file:///Volumes/T7/draftback/docs/plan.md) | Architecture, roadmap (done/todo), backlog, and file index |
+| [docs/windows-plan.md](file:///Volumes/T7/draftback/docs/windows-plan.md) | Detailed Windows implementation plan (2-process Pure Rust, UIA + WH_KEYBOARD_LL, `iced` UI, NSIS/WinGet) |
 | [docs/log.md](file:///Volumes/T7/draftback/docs/log.md) | Verification runs, test results, and resolved bugs/gotchas |
 | [docs/testing.md](file:///Volumes/T7/draftback/docs/testing.md) | A–Z agent testing runbook and manual-only macOS checklist |
 | [crates/core/src/lib.rs](file:///Volumes/T7/draftback/crates/core/src/lib.rs) | `AppContext`, `CaptureEvent`, `PrivacyConfig`, `PlatformCapture`, `DraftDebouncer` |
@@ -59,4 +60,4 @@ Local-first (drafts stay 100% on-device), open-source desktop draft-recovery dae
 
 - **Per-app capture policy for code editors/IDEs**: allow configuring IDEs (VS Code, Cursor, Sublime, JetBrains) as `ignore` or `delta-only` (since they have hot-exit/Git), while keeping full snapshots for Browser/Chat/Notes.
 - **Dev code-signing helper**: release script auto-detects the stable Apple Development identity (`DRAFTBACK_SIGN_IDENTITY` override) so Keychain ACL + TCC permissions persist across rebuilds/updates.
-- **Cross-platform expansion**: add `crates/platform-windows` (UIAutomation + `SetWindowsHookEx`) implementing `PlatformCapture`.
+- **Cross-platform expansion**: add `crates/platform-windows` (UIAutomation + `SetWindowsHookEx`) implementing `PlatformCapture` — see [docs/windows-plan.md](file:///Volumes/T7/draftback/docs/windows-plan.md) for the full Windows implementation plan.

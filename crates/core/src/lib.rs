@@ -80,9 +80,17 @@ impl Default for PrivacyConfig {
     fn default() -> Self {
         Self {
             denylist_bundle_ids: vec![
+                // macOS
                 "com.1password.1password".to_string(),
                 "com.bitwarden.desktop".to_string(),
                 "com.apple.keychainaccess".to_string(),
+                // Windows
+                "1password.exe".to_string(),
+                "bitwarden.exe".to_string(),
+                "keepass.exe".to_string(),
+                "keepassxc.exe".to_string(),
+                "credentialuibroker.exe".to_string(),
+                "lockapp.exe".to_string(),
             ],
             ignore_secure_fields: true,
         }
@@ -90,13 +98,16 @@ impl Default for PrivacyConfig {
 }
 
 impl PrivacyConfig {
-    /// Returns `true` if capturing is permitted for the given bundle ID and field type.
+    /// Returns `true` if capturing is permitted for the given bundle ID / executable name and field type.
     pub fn is_allowed(&self, bundle_id: Option<&str>, is_secure_field: bool) -> bool {
         if self.ignore_secure_fields && is_secure_field {
             return false;
         }
         if let Some(id) = bundle_id
-            && self.denylist_bundle_ids.iter().any(|denied| denied == id)
+            && self
+                .denylist_bundle_ids
+                .iter()
+                .any(|denied| denied.eq_ignore_ascii_case(id))
         {
             return false;
         }
@@ -474,5 +485,17 @@ mod tests {
             })
         );
         assert!(!debouncer.is_dirty());
+    }
+
+    #[test]
+    fn privacy_config_blocks_windows_denylist_case_insensitively() {
+        let privacy = PrivacyConfig::default();
+        assert!(!privacy.is_allowed(Some("1Password.exe"), false));
+        assert!(!privacy.is_allowed(Some("KeePassXC.exe"), false));
+        assert!(!privacy.is_allowed(Some("CredentialUIBroker.exe"), false));
+        assert!(!privacy.is_allowed(Some("Bitwarden.EXE"), false));
+        assert!(!privacy.is_allowed(Some("LockApp.exe"), false));
+        assert!(privacy.is_allowed(Some("notepad.exe"), false));
+        assert!(!privacy.is_allowed(Some("notepad.exe"), true));
     }
 }
