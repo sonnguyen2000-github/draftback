@@ -269,3 +269,7 @@
 
 46. **Use official PayPal & Techcombank logo assets on landing page + QR cards**
     - *Details*: Downloaded official SVG logos (`docs/assets/paypal-logo.svg` from paypalobjects.com paypal-ui logos, `docs/assets/techcombank-logo.svg` from techcombank.com SEO logo; extracted `techcombank-mark.svg` red diamond mark) and official `paypal-mark.svg`. Support QR cards now show the official full-color logos in white brand plates; QR PNGs regenerated at 600×600 with official mark chips (verified decode) and remain crisp on mobile. CSS adjusted for equal-width QR cards and responsive logo sizing.
+
+
+47. **Fix QR captions to 2 clean lines + add PayPal Copy Link button**
+    - *Details*: `docs/index.html` `.qr-caption` changed from row flex to `flex-direction: column` (fixing name/account and link splitting side-by-side), Techcombank card shows `NGUYEN HONG SON` line 1 / `1907 1652 4240 10` line 2, PayPal card shows `paypal.me/nsonnh` line 1 / `Copy Link` pill button line 2 copying `https://paypal.me/nsonnh` with clipboard fallback. Pushed to `main`; Cloudflare Pages auto-deploys.
