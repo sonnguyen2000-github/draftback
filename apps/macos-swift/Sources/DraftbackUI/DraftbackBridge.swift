@@ -180,6 +180,9 @@ final class DraftbackModel {
     var updateAvailable: Bool = false
     var latestVersion: String = ""
     var releaseURL: String = ""
+    var onShowDockIconChange: ((Bool) -> Void)?
+    private var lastNotifiedShowDockIcon: Bool?
+
     var updateChecking: Bool = false
     var updateError: String = ""
     var updateInstalling: Bool = false
@@ -263,7 +266,15 @@ final class DraftbackModel {
            let decoded = try? JSONDecoder().decode(StorageStats.self, from: data) {
             storageStats = decoded
             settings = decoded.settings
+            notifyShowDockIconPreference()
         }
+    }
+
+    private func notifyShowDockIconPreference() {
+        let showDock = settings.show_dock_icon
+        if lastNotifiedShowDockIcon == showDock { return }
+        lastNotifiedShowDockIcon = showDock
+        onShowDockIconChange?(showDock)
     }
 
     func startEngine() {
@@ -372,6 +383,7 @@ final class DraftbackModel {
         if prevFallback != settings.fallback_decoder || prevAdvanced != settings.show_advanced {
             refreshDrafts()
         }
+        notifyShowDockIconPreference()
         showSettingsHint(hint)
         requestWindowRefocus()
     }

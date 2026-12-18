@@ -71,6 +71,7 @@ final class DaemonAppDelegate: NSObject, NSApplicationDelegate {
             NSLog("draftback: failed to start IPC server: \(error)")
         }
 
+        setupMainMenu()
         syncDaemonDockPolicy()
         setupTray()
         syncTrayStatus(paused: controller.currentPaused)
@@ -105,19 +106,151 @@ final class DaemonAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func syncDaemonDockPolicy() {
-        // While the UI helper is running it owns the Dock tile + menu bar
-        // (`DraftbackUI.app`), so keep the daemon as an accessory to avoid a
-        // duplicate Dock icon. Restore the daemon's Dock icon when the helper exits.
-        let uiRunning = uiProcess?.isRunning == true
-        let showDock = !uiRunning && controller.currentShowDockIcon
+        // When Show Dock icon is enabled, the daemon keeps the Dock tile and
+        // menu bar permanently (the helper stays accessory) so the Dock icon
+        // never disappears/reappears when opening or closing the window.
+        // When it is disabled, the daemon stays accessory and the helper owns
+        // the Dock tile + menu bar only while its window is open.
+        let showDock = controller.currentShowDockIcon
         let target: NSApplication.ActivationPolicy = showDock ? .regular : .accessory
         if showDock,
            let iconURL = resolveAsset("128x128@2x.png"),
            let appIcon = NSImage(contentsOf: iconURL) {
             NSApp.applicationIconImage = appIcon
         }
-        guard NSApp.activationPolicy() != target else { return }
-        NSApp.setActivationPolicy(target)
+        if NSApp.activationPolicy() != target {
+            NSApp.setActivationPolicy(target)
+        }
+        if showDock, uiProcess?.isRunning == true {
+            NSApp.activate(ignoringOtherApps: true)
+        }
+    }
+
+    private func setupMainMenu() {
+        let mainMenu = NSMenu()
+
+        let appMenuItem = NSMenuItem()
+        mainMenu.addItem(appMenuItem)
+        let appMenu = NSMenu(title: "Draftback")
+        let aboutItem = NSMenuItem(
+            title: "About Draftback",
+            action: #selector(menuOpenAbout),
+            keyEquivalent: ""
+        )
+        aboutItem.target = self
+        appMenu.addItem(aboutItem)
+        appMenu.addItem(.separator())
+        let settingsItem = NSMenuItem(
+            title: "Settings…",
+            action: #selector(menuOpenSettings),
+            keyEquivalent: ","
+        )
+        settingsItem.target = self
+        appMenu.addItem(settingsItem)
+        appMenu.addItem(.separator())
+        let quitItem = NSMenuItem(
+            title: "Quit Draftback",
+            action: #selector(menuQuit),
+            keyEquivalent: "q"
+        )
+        quitItem.target = self
+        appMenu.addItem(quitItem)
+        appMenuItem.submenu = appMenu
+
+        let fileMenuItem = NSMenuItem()
+        mainMenu.addItem(fileMenuItem)
+        let fileMenu = NSMenu(title: "File")
+        let closeItem = NSMenuItem(
+            title: "Close Window",
+            action: #selector(menuCloseWindow),
+            keyEquivalent: "w"
+        )
+        closeItem.target = self
+        fileMenu.addItem(closeItem)
+        fileMenuItem.submenu = fileMenu
+
+        let editMenuItem = NSMenuItem()
+        mainMenu.addItem(editMenuItem)
+        let editMenu = NSMenu(title: "Edit")
+        let editItems: [(String, String, String)] = [
+            ("Undo", "undo:", "z"),
+            ("Redo", "redo:", "Z"),
+            ("", "", ""),
+            ("Cut", "cut:", "x"),
+            ("Copy", "copy:", "c"),
+            ("Paste", "paste:", "v"),
+            ("Select All", "selectAll:", "a"),
+        ]
+        for (title, selectorName, key) in editItems {
+            if title.isEmpty {
+                editMenu.addItem(.separator())
+                continue
+            }
+            let item = NSMenuItem(
+                title: title,
+                action: #selector(menuForwardEdit(_:)),
+                keyEquivalent: key
+            )
+            item.target = self
+            item.representedObject = selectorName
+            editMenu.addItem(item)
+        }
+        editMenuItem.submenu = editMenu
+
+        let windowMenuItem = NSMenuItem()
+        mainMenu.addItem(windowMenuItem)
+        let windowMenu = NSMenu(title: "Window")
+        let windowItems: [(String, String, String)] = [
+            ("Minimize", "minimize", "m"),
+            ("Zoom", "zoom", ""),
+            ("", "", ""),
+            ("Bring All to Front", "bringToFront", ""),
+        ]
+        for (title, command, key) in windowItems {
+            if title.isEmpty {
+                windowMenu.addItem(.separator())
+                continue
+            }
+            let item = NSMenuItem(
+                title: title,
+                action: #selector(menuForwardWindow(_:)),
+                keyEquivalent: key
+            )
+            item.target = self
+            item.representedObject = command
+            windowMenu.addItem(item)
+        }
+        windowMenuItem.submenu = windowMenu
+
+        NSApp.mainMenu = mainMenu
+    }
+
+    private func postUICommand(_ command: String, selector: String? = nil) {
+        guard uiProcess?.isRunning == true else { return }
+        var info: [String: Any] = ["command": command]
+        if let selector {
+            info["selector"] = selector
+        }
+        DistributedNotificationCenter.default().postNotificationName(
+            NSNotification.Name("com.draftback.ui.command"),
+            object: nil,
+            userInfo: info,
+            deliverImmediately: true
+        )
+    }
+
+    @objc private func menuCloseWindow() {
+        postUICommand("close")
+    }
+
+    @objc private func menuForwardEdit(_ sender: NSMenuItem) {
+        guard let selectorName = sender.representedObject as? String else { return }
+        postUICommand("selector", selector: selectorName)
+    }
+
+    @objc private func menuForwardWindow(_ sender: NSMenuItem) {
+        guard let command = sender.representedObject as? String else { return }
+        postUICommand(command)
     }
 
     private func applyOpenAtLogin(enabled: Bool) {
@@ -374,7 +507,10 @@ final class DaemonAppDelegate: NSObject, NSApplicationDelegate {
         if let tab {
             uiTab = tab
         }
-        if let running = NSRunningApplication(processIdentifier: proc.processIdentifier) {
+        if controller.currentShowDockIcon {
+            // Daemon owns the menu bar; keep it active while focusing helper window.
+            NSApp.activate(ignoringOtherApps: true)
+        } else if let running = NSRunningApplication(processIdentifier: proc.processIdentifier) {
             NSApp.yieldActivation(to: running)
             running.activate()
         }
