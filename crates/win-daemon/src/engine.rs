@@ -379,6 +379,34 @@ impl DaemonEngine {
                 }
                 IpcResponse::ok_empty()
             }
+            IpcRequest::UninstallApp => {
+                self.stop_flag.store(true, Ordering::Release);
+                if let Ok(mut guard) = self.store.lock() {
+                    *guard = None;
+                }
+                let _ = draftback_core::delete_default_keychain_key();
+                let _ = startup::set_open_at_login(false);
+                if startup::is_elevated_task_installed() {
+                    let _ = startup::set_elevated_mode(false);
+                }
+                if let Ok(dir) = draftback_core::default_data_dir() {
+                    let _ = fs::remove_dir_all(dir);
+                }
+                if let Ok(exe) = std::env::current_exe() {
+                    let uninstaller = exe.with_file_name("Uninstall.exe");
+                    if uninstaller.exists() {
+                        let cmd_line = format!(
+                            "timeout /t 1 /nobreak >nul & \"{}\" /S",
+                            uninstaller.display()
+                        );
+                        let _ = std::process::Command::new("cmd.exe")
+                            .args(["/c", &cmd_line])
+                            .spawn();
+                    }
+                }
+                (self.on_quit)();
+                IpcResponse::ok_empty()
+            }
             IpcRequest::Quit => {
                 (self.on_quit)();
                 IpcResponse::ok_empty()

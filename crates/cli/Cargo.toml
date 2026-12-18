@@ -17,3 +17,6 @@ draftback-macos = { path = "../platform-macos" }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 draftback-windows = { path = "../platform-windows" }
+
+[target.'cfg(target_os = "windows")'.build-dependencies]
+winresource = "0.1"

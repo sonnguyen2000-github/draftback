@@ -7,8 +7,9 @@ use std::fmt;
 
 pub use storage::{
     DraftRecord, DraftStore, FallbackDecoderPreference, NewDraft, PruneStats, RetentionConfig,
-    StorageError, StorageSettings, StorageStats, ThemePreference, default_db_path,
-    default_settings_path, load_settings, save_settings,
+    StorageError, StorageSettings, StorageStats, ThemePreference, default_data_dir,
+    default_db_path, default_settings_path, delete_default_keychain_key, load_settings,
+    save_settings,
 };
 pub use vietnamese::{
     DecodeMode, KeyInput, KeystrokeBuffer, decode_fallback, decode_japanese_romaji,

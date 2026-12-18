@@ -39,6 +39,7 @@ fn main() -> iced::Result {
         .window(window::Settings {
             size: Size::new(780.0, 580.0),
             min_size: Some(Size::new(720.0, 540.0)),
+            icon: window::icon::from_file_data(APP_ICON_BYTES, None).ok(),
             ..Default::default()
         })
         .run_with(App::new)
@@ -159,6 +160,9 @@ enum Message {
     RequestClearAll,
     ConfirmClearAll,
     CancelClearAll,
+    RequestUninstall,
+    ConfirmUninstall,
+    CancelUninstall,
     // About & Support
     CheckUpdate,
     InstallUpdate,
@@ -188,6 +192,7 @@ struct App {
     disk_input: String,
     ram_input: String,
     confirm_clear_all: bool,
+    confirm_uninstall: bool,
     toast: Option<String>,
     error_banner: Option<String>,
     support_qr_method: SupportQrMethod,
@@ -262,6 +267,7 @@ impl App {
             disk_input: settings.max_disk_mb.to_string(),
             ram_input: settings.max_ram_cache_mb.to_string(),
             confirm_clear_all: false,
+            confirm_uninstall: false,
             toast: None,
             error_banner,
             support_qr_method: SupportQrMethod::VietQr,
@@ -541,6 +547,17 @@ impl App {
                     }
                     Err(err) => self.error_banner = Some(err),
                 }
+            }
+            Message::RequestUninstall => {
+                self.confirm_uninstall = true;
+            }
+            Message::CancelUninstall => {
+                self.confirm_uninstall = false;
+            }
+            Message::ConfirmUninstall => {
+                self.confirm_uninstall = false;
+                backend::uninstall_app();
+                return window::get_latest().and_then(window::close);
             }
             Message::CheckUpdate => {
                 match backend::check_update() {
@@ -1107,6 +1124,26 @@ impl App {
                 ]
                 .align_y(Alignment::Center)
                 .spacing(10),
+                text("Uninstall").size(16),
+                if self.confirm_uninstall {
+                    row![
+                        button(text("Confirm Uninstall?").size(12))
+                            .padding([6, 12])
+                            .on_press(Message::ConfirmUninstall)
+                            .style(button::danger),
+                        button(text("Cancel").size(12))
+                            .padding([6, 10])
+                            .on_press(Message::CancelUninstall),
+                    ]
+                    .spacing(8)
+                } else {
+                    row![
+                        button(text("Uninstall Draftback").size(12))
+                            .padding([6, 12])
+                            .on_press(Message::RequestUninstall)
+                            .style(button::danger),
+                    ]
+                },
             ]
             .spacing(12)
             .padding(8),

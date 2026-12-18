@@ -704,6 +704,13 @@ pub fn default_db_path() -> Result<PathBuf, StorageError> {
     Ok(data_dir.join("drafts.db"))
 }
 
+/// Returns the per-user local data directory (`com.draftback.draftback`).
+pub fn default_data_dir() -> Result<PathBuf, StorageError> {
+    let dirs = ProjectDirs::from("com", "draftback", "draftback")
+        .ok_or_else(|| StorageError::Io("cannot resolve user data directory".to_string()))?;
+    Ok(dirs.data_local_dir().to_path_buf())
+}
+
 /// Returns the default per-user settings JSON path (`settings.json`).
 pub fn default_settings_path() -> Result<PathBuf, StorageError> {
     let dirs = ProjectDirs::from("com", "draftback", "draftback")
@@ -744,6 +751,16 @@ pub fn generate_hex_key() -> String {
         let _ = write!(&mut hex, "{b:02x}");
     }
     hex
+}
+
+/// Deletes the SQLCipher hex key from the OS Keychain / Credential Manager if present.
+pub fn delete_default_keychain_key() -> Result<(), StorageError> {
+    let entry = keyring::Entry::new(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT)
+        .map_err(|e| StorageError::Keychain(e.to_string()))?;
+    match entry.inner.delete_credential() {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(err) => Err(StorageError::Keychain(err.to_string())),
+    }
 }
 
 /// Loads the SQLCipher hex key from the OS Keychain or creates and stores one if missing.

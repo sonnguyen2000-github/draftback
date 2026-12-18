@@ -182,6 +182,17 @@ unsafe extern "system" fn tray_wnd_proc(
     }
 }
 
+fn load_tray_icon() -> windows::Win32::UI::WindowsAndMessaging::HICON {
+    let embedded = unsafe {
+        GetModuleHandleW(None)
+            .ok()
+            .and_then(|hmod| LoadIconW(hmod, PCWSTR(1 as *const u16)).ok())
+    };
+    embedded
+        .or_else(|| unsafe { LoadIconW(None, IDI_APPLICATION).ok() })
+        .unwrap_or_default()
+}
+
 fn build_nid(hwnd: HWND, paused: bool) -> NOTIFYICONDATAW {
     let mut nid = NOTIFYICONDATAW {
         cbSize: u32::try_from(std::mem::size_of::<NOTIFYICONDATAW>()).unwrap_or(0),
@@ -189,7 +200,7 @@ fn build_nid(hwnd: HWND, paused: bool) -> NOTIFYICONDATAW {
         uID: 1,
         uFlags: NIF_MESSAGE | NIF_ICON | NIF_TIP,
         uCallbackMessage: WM_TRAY_ICON,
-        hIcon: unsafe { LoadIconW(None, IDI_APPLICATION) }.unwrap_or_default(),
+        hIcon: load_tray_icon(),
         ..Default::default()
     };
 

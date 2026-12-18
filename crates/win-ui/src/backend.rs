@@ -106,6 +106,10 @@ pub fn trim_memory() {
     let _ = request_empty(IpcRequest::TrimMemory);
 }
 
+pub fn uninstall_app() {
+    let _ = request_empty(IpcRequest::UninstallApp);
+}
+
 pub fn quit_daemon() {
     let _ = request_empty(IpcRequest::Quit);
 }

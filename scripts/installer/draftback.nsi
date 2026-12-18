@@ -24,9 +24,27 @@ InstallDir "$LOCALAPPDATA\Programs\Draftback"
 InstallDirRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Draftback" "InstallLocation"
 RequestExecutionLevel user
 
+; Branded Icons & Bitmaps
+!define MUI_ICON "..\..\crates\app\icons\icon.ico"
+!define MUI_UNICON "..\..\crates\app\icons\icon.ico"
+!define MUI_WELCOMEFINISHPAGE_BITMAP "welcome-sidebar.bmp"
+!define MUI_UNWELCOMEFINISHPAGE_BITMAP "welcome-sidebar.bmp"
+!define MUI_HEADERIMAGE
+!define MUI_HEADERIMAGE_RIGHT
+!define MUI_HEADERIMAGE_BITMAP "header-banner.bmp"
+!define MUI_HEADERIMAGE_UNBITMAP "header-banner.bmp"
+
 !define MUI_ABORTWARNING
+
+; Welcome Page copy
+!define MUI_WELCOMEPAGE_TITLE "Welcome to Draftback ${VERSION}"
+!define MUI_WELCOMEPAGE_TEXT "Offline-first, open-source draft recovery for Windows.$\r$\n$\r$\nEvery keystroke and text snapshot stays 100% encrypted on your device. Press Ctrl+Shift+D anytime to search and recover unsaved text.$\r$\n$\r$\nInstall location: %LOCALAPPDATA%\Programs\Draftback"
+
+; Finish Page launch checkbox
+!define MUI_FINISHPAGE_RUN "$INSTDIR\draftback-daemon.exe"
+!define MUI_FINISHPAGE_RUN_TEXT "Launch Draftback now (runs in System Tray)"
+
 !insertmacro MUI_PAGE_WELCOME
-!insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
 
@@ -56,10 +74,11 @@ Section "Draftback" SecMain
   CreateDirectory "$SMPROGRAMS\Draftback"
   CreateShortCut "$SMPROGRAMS\Draftback\Draftback.lnk" "$INSTDIR\draftback-ui.exe" "" "$INSTDIR\draftback-ui.exe" 0
   CreateShortCut "$SMPROGRAMS\Draftback\Draftback Daemon.lnk" "$INSTDIR\draftback-daemon.exe" "" "$INSTDIR\draftback-daemon.exe" 0
-  CreateShortCut "$SMPROGRAMS\Draftback\Uninstall Draftback.lnk" "$INSTDIR\Uninstall.exe"
+  CreateShortCut "$SMPROGRAMS\Draftback\Uninstall Draftback.lnk" "$INSTDIR\Uninstall.exe" "" "$INSTDIR\Uninstall.exe" 0
 
   ; Add/Remove Programs registration
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Draftback" "DisplayName" "Draftback"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Draftback" "DisplayIcon" "$INSTDIR\draftback-ui.exe,0"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Draftback" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Draftback" "Publisher" "Draftback"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Draftback" "InstallLocation" "$INSTDIR"
@@ -68,8 +87,9 @@ Section "Draftback" SecMain
   WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Draftback" "NoModify" 1
   WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Draftback" "NoRepair" 1
 
-  ; Start background daemon after install/update.
-  Exec '"$INSTDIR\draftback-daemon.exe"'
+  ; In silent /S installs/updates, Finish page is skipped so launch daemon here.
+  IfSilent 0 +2
+    Exec '"$INSTDIR\draftback-daemon.exe"'
 SectionEnd
 
 Section "Uninstall"

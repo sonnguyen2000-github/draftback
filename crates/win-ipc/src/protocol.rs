@@ -48,6 +48,7 @@ pub enum IpcRequest {
         enabled: bool,
     },
     TrimMemory,
+    UninstallApp,
     Quit,
 }
 
