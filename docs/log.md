@@ -252,3 +252,8 @@
 
 42. **GitHub Pages landing site (`docs/index.html`)**
     - *Details*: Added a responsive, light/dark GitHub Pages landing page at [docs/index.html](file:///Volumes/T7/draftback/docs/index.html) with app icon (`docs/assets/app-icon.png`), macOS/Windows download CTAs, Homebrew command copy button, feature grid, metrics, and Support Draftback section (PayPal + PayPal QR + VietQR). Added `docs/.nojekyll`, README website badge, enabled GitHub Pages from `main` `/docs`, and set repository homepage to the Pages URL.
+
+
+43. **Stop GitHub Actions billing risk from Windows workflows**
+    - *Cause*: Pushing tag `v0.1.0` triggered `Windows Release` (and pushes to `main` triggered `Windows CI`) on paid Windows runners; the tag move consumed ~51 Windows minutes (`Actions Windows` in billing usage).
+    - *Fix*: Cancelled queued/in-progress `Windows Release` run `50270360572` (now `cancelled`), disabled both workflows manually via `gh workflow disable`, and changed `.github/workflows/windows-ci.yml` + `.github/workflows/windows-release.yml` to **`workflow_dispatch` only** (no push/tag/PR auto-triggers). Existing `v0.1.0` release assets remain intact. GitHub Pages `pages-build-deployment` remains active (tiny Linux build on docs pushes).
