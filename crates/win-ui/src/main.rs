@@ -23,6 +23,14 @@ const VIETQR_BYTES: &[u8] = include_bytes!("../../../docs/assets/vietqr.png");
 const PAYPAL_QR_BYTES: &[u8] = include_bytes!("../../../docs/assets/paypal-qr.png");
 
 const GITHUB_REPO_URL: &str = "https://github.com/sonnguyen2000-github/draftback";
+const PAYPAL_URL: &str = "https://paypal.me/nsonnh";
+const VIETQR_ACCOUNT: &str = "19071652424010";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SupportQrMethod {
+    VietQr,
+    PayPal,
+}
 
 fn main() -> iced::Result {
     iced::application("Draftback", App::update, App::view)
@@ -157,6 +165,9 @@ enum Message {
     OpenRepo,
     OpenBugReport,
     CopyDiagnostics,
+    SelectSupportQr(SupportQrMethod),
+    CopyBankAccount,
+    OpenPayPal,
     RefreshAll,
 }
 
@@ -179,6 +190,7 @@ struct App {
     confirm_clear_all: bool,
     toast: Option<String>,
     error_banner: Option<String>,
+    support_qr_method: SupportQrMethod,
     app_icon: image::Handle,
     vietqr_img: image::Handle,
     paypal_img: image::Handle,
@@ -252,6 +264,7 @@ impl App {
             confirm_clear_all: false,
             toast: None,
             error_banner,
+            support_qr_method: SupportQrMethod::VietQr,
             app_icon: image::Handle::from_bytes(APP_ICON_BYTES),
             vietqr_img: image::Handle::from_bytes(VIETQR_BYTES),
             paypal_img: image::Handle::from_bytes(PAYPAL_QR_BYTES),
@@ -565,6 +578,19 @@ impl App {
                 {
                     self.toast = Some("Diagnostics copied!".to_string());
                 }
+            }
+            Message::SelectSupportQr(method) => {
+                self.support_qr_method = method;
+            }
+            Message::CopyBankAccount => {
+                if let Ok(mut cb) = arboard::Clipboard::new()
+                    && cb.set_text(VIETQR_ACCOUNT.to_string()).is_ok()
+                {
+                    self.toast = Some("Account number copied!".to_string());
+                }
+            }
+            Message::OpenPayPal => {
+                backend::open_external_url(PAYPAL_URL);
             }
             Message::RefreshAll => {
                 self.refresh_metadata();
@@ -1165,26 +1191,91 @@ impl App {
                 ]
                 .spacing(10),
                 text("Support Draftback").size(16),
-                row![
-                    column![
-                        text("VietQR").size(12),
-                        image(self.vietqr_img.clone()).width(140).height(140),
-                    ]
-                    .spacing(4)
-                    .align_x(Alignment::Center),
-                    column![
-                        text("PayPal").size(12),
-                        image(self.paypal_img.clone()).width(140).height(140),
-                    ]
-                    .spacing(4)
-                    .align_x(Alignment::Center),
-                ]
-                .spacing(24),
+                self.view_support_qr(),
             ]
             .spacing(14)
             .padding(8),
         )
         .height(Length::Fill)
         .into()
+    }
+
+    fn view_support_qr(&self) -> Element<'_, Message> {
+        let is_vietqr = self.support_qr_method == SupportQrMethod::VietQr;
+
+        let switch_row = row![
+            button(text("VietQR (Vietnam)").size(12))
+                .padding([6, 14])
+                .on_press(Message::SelectSupportQr(SupportQrMethod::VietQr))
+                .style(move |t, s| {
+                    if is_vietqr {
+                        button::primary(t, s)
+                    } else {
+                        button::secondary(t, s)
+                    }
+                }),
+            button(text("PayPal QR").size(12))
+                .padding([6, 14])
+                .on_press(Message::SelectSupportQr(SupportQrMethod::PayPal))
+                .style(move |t, s| {
+                    if !is_vietqr {
+                        button::primary(t, s)
+                    } else {
+                        button::secondary(t, s)
+                    }
+                }),
+        ]
+        .spacing(6);
+
+        let qr_handle = if is_vietqr {
+            self.vietqr_img.clone()
+        } else {
+            self.paypal_img.clone()
+        };
+
+        let qr_card = container(image(qr_handle).width(168).height(168))
+            .padding(10)
+            .style(|_| container::Style {
+                background: Some(Background::Color(Color::WHITE)),
+                border: Border {
+                    radius: 10.0.into(),
+                    width: 1.0,
+                    color: Color::from_rgba(0.5, 0.5, 0.5, 0.25),
+                },
+                ..Default::default()
+            });
+
+        let details: Element<'_, Message> = if is_vietqr {
+            column![
+                text("NGUYEN HONG SON").size(13),
+                text("Techcombank · 1907 1652 4240 10")
+                    .size(12)
+                    .color(Color::from_rgb8(130, 130, 140)),
+                button(text("Copy Account Number").size(12))
+                    .padding([5, 12])
+                    .on_press(Message::CopyBankAccount),
+            ]
+            .spacing(6)
+            .align_x(Alignment::Center)
+            .into()
+        } else {
+            column![
+                text("PayPal · nsonnh").size(13),
+                text("paypal.me/nsonnh")
+                    .size(12)
+                    .color(Color::from_rgb8(130, 130, 140)),
+                button(text("Open PayPal.Me").size(12))
+                    .padding([5, 12])
+                    .on_press(Message::OpenPayPal),
+            ]
+            .spacing(6)
+            .align_x(Alignment::Center)
+            .into()
+        };
+
+        column![switch_row, qr_card, details]
+            .spacing(10)
+            .align_x(Alignment::Center)
+            .into()
     }
 }
