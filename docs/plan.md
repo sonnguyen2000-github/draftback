@@ -36,6 +36,11 @@ Local-first (drafts stay 100% on-device), open-source desktop draft-recovery dae
 | [apps/macos-swift/Package.swift](file:///Volumes/T7/draftback/apps/macos-swift/Package.swift) | 2-process native macOS app: `Draftback` AppKit daemon (`DraftbackDaemon`, linking `libdraftback_ffi.a`, 0 SwiftUI) + on-demand `Contents/Helpers/DraftbackUI.app` SwiftUI helper over `ipc.sock` |
 | [apps/macos-swift/Sources/DraftbackDaemon/UpdateChecker.swift](file:///Volumes/T7/draftback/apps/macos-swift/Sources/DraftbackDaemon/UpdateChecker.swift) | Background GitHub Releases check via `releases/latest?cb=<ts>` redirect (launch + 6h, semver compare, cached result) + hybrid silent installer (`brew update-reset` our tap + `brew upgrade --cask draftback` + version verify, else SHA-256/codesign-verified DMG download → mount → swap → relaunch, progress stages + cleanup) + opt-in auto-install toggle (Settings + Onboarding) |
 | [scripts/build-macos-release.sh](file:///Volumes/T7/draftback/scripts/build-macos-release.sh) | Builds signed `Draftback.app`, styled `Draftback-v<ver>-macos-<arch>.dmg` (`dmgbuild`), and `.sha256` |
+| [crates/platform-windows/src/lib.rs](file:///Volumes/T7/draftback/crates/platform-windows/src/lib.rs) | `WindowsCapture` (`IUIAutomation` + `WH_KEYBOARD_LL` + `HKL`/IME detection) |
+| [crates/win-ipc/src/lib.rs](file:///Volumes/T7/draftback/crates/win-ipc/src/lib.rs) | NDJSON IPC protocol & per-user Named Pipe transport (`\\.\pipe\draftback-<USER_SID>`) |
+| [crates/win-daemon/src/main.rs](file:///Volumes/T7/draftback/crates/win-daemon/src/main.rs) | `draftback-daemon.exe`: Win32 System Tray, `Ctrl+Shift+D`, capture loop, HKCU/Task Scheduler, updater |
+| [crates/win-ui/src/main.rs](file:///Volumes/T7/draftback/crates/win-ui/src/main.rs) | `draftback-ui.exe`: On-demand Pure Rust (`iced` + `tiny-skia`) UI helper |
+| [scripts/build-windows-release.ps1](file:///Volumes/T7/draftback/scripts/build-windows-release.ps1) | Builds Windows `setup.exe` (NSIS), `portable.zip`, `.sha256`, and optional `signtool` hook |
 
 ## Roadmap & Status
 

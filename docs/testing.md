@@ -149,3 +149,37 @@ The following behaviors **must** be verified manually by a human because macOS b
 ## H. Post-Test Documentation Update
 
 After running this runbook, update [docs/log.md](file:///Volumes/T7/draftback/docs/log.md) with the latest `cargo test` count, idle footprint measurement, E2E pass/fail results, and any newly resolved bugs.
+
+---
+
+## Windows Testing Runbook (x64 & ARM64)
+
+### 1. Automated Unit & Release Build Checks
+
+```powershell
+cargo test -p draftback-core -p draftback-windows -p draftback-win-ipc -p draftback-win-daemon -p draftback-win-ui
+powershell -ExecutionPolicy Bypass -File scripts\build-windows-release.ps1
+```
+
+### 2. CLI & Hybrid Capture E2E
+
+```powershell
+draftback.exe status
+draftback.exe watch --debug
+# Type in Notepad (UIA [ax]), Explorer/VS Code (WH_KEYBOARD_LL [fallback/telex]), and a password field (must be skipped)
+draftback.exe history 10
+draftback.exe search "<keyword>"
+```
+
+### 3. Daemon + UI Helper + Installer Checklist
+
+- [ ] **Idle footprint**: `draftback-daemon.exe --skip-onboarding` stays under ~10 MB Private RAM and ~0% CPU.
+- [ ] **Named Pipe IPC**: `draftback-daemon.exe --ipc-probe` returns `ok: true` for `status`, `get_stats`, `set_paused`, `list_drafts` in < 5 ms.
+- [ ] **UI Helper (`draftback-ui.exe`)**:
+  - Launches cleanly via `Ctrl+Shift+D` or System Tray menu (`Open Draftback`).
+  - Onboarding 3-step flow completes and initializes encrypted `drafts.db` via Windows Credential Manager (`wincred`).
+  - Drafts tab: FTS5 search, `[Auto | Raw]` toggle, `Enter` copies & closes process (`0` remaining `draftback-ui.exe` processes).
+  - Settings tab: `Open at login` (`HKCU\...\Run`), `Capture Administrator windows` (Scheduled Task `DraftbackDaemon` with `RL HIGHEST`), `Theme` (`System`/`Dark`/`Light`), `Prune Now`, `Clear All`.
+- [ ] **Silent Installer & Uninstaller**:
+  - `Draftback-v<ver>-windows-<arch>-setup.exe /S` installs to `%LOCALAPPDATA%\Programs\Draftback` and starts `draftback-daemon.exe`.
+  - `%LOCALAPPDATA%\Programs\Draftback\Uninstall.exe /S` stops daemon/UI, removes `Run` key + `DraftbackDaemon` task, and deletes `%LOCALAPPDATA%\Programs\Draftback`.

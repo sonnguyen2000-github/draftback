@@ -1,0 +1,19 @@
+PackageIdentifier: Draftback.Draftback
+PackageVersion: 0.1.0
+PackageLocale: en-US
+Publisher: Draftback
+PublisherUrl: https://github.com/sonnguyen2000-github/draftback
+PublisherSupportUrl: https://github.com/sonnguyen2000-github/draftback/issues
+PackageName: Draftback
+PackageUrl: https://github.com/sonnguyen2000-github/draftback
+License: MIT
+LicenseUrl: https://github.com/sonnguyen2000-github/draftback/blob/main/LICENSE
+ShortDescription: Offline-first, open-source desktop draft recovery daemon and quick-search UI.
+Tags:
+  - draft-recovery
+  - productivity
+  - offline
+  - privacy
+  - rust
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

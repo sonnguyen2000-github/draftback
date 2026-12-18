@@ -1,0 +1,16 @@
+PackageIdentifier: Draftback.Draftback
+PackageVersion: 0.1.0
+InstallerType: nullsoft
+Scope: user
+InstallerSwitches:
+  Silent: /S
+  SilentWithProgress: /S
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/sonnguyen2000-github/draftback/releases/download/v0.1.0/Draftback-v0.1.0-windows-x64-setup.exe
+    InstallerSha256: REPLACE_WITH_X64_SHA256
+  - Architecture: arm64
+    InstallerUrl: https://github.com/sonnguyen2000-github/draftback/releases/download/v0.1.0/Draftback-v0.1.0-windows-arm64-setup.exe
+    InstallerSha256: REPLACE_WITH_ARM64_SHA256
+ManifestType: installer
+ManifestVersion: 1.6.0

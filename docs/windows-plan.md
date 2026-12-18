@@ -125,8 +125,10 @@ Dùng crate `windows` chính chủ Microsoft:
 ---
 
 ### Phase 4 — Đóng gói, Release Pipeline & Kiểm thử thực tế
-- [ ] `scripts/installer/draftback.nsi` + `scripts/build-windows-release.ps1`: build `x64` & `ARM64`, đóng gói `Draftback-v<ver>-windows-<arch>-setup.exe` (hỗ trợ silent `/S` và clean uninstall), `Draftback-v<ver>-windows-<arch>-portable.zip`, `.sha256`, WinGet manifests, và hook `DRAFTBACK_WIN_SIGN_CMD` cho `signtool.exe` (sẵn sàng cắm SignPath / Azure Trusted Signing).
-- [ ] Cập nhật [plan.md](plan.md), [testing.md](testing.md) (thêm checklist test thủ công trên Windows 11/VM), và [log.md](log.md).
+- [x] [scripts/installer/draftback.nsi](../scripts/installer/draftback.nsi) + [scripts/build-windows-release.ps1](../scripts/build-windows-release.ps1): build `x64` & `ARM64`, đóng gói `Draftback-v<ver>-windows-<arch>-setup.exe` (hỗ trợ silent `/S` và clean uninstall), `Draftback-v<ver>-windows-<arch>-portable.zip`, `.sha256`, WinGet manifests ([scripts/winget/](../scripts/winget/Draftback.Draftback.yaml)), và hook `DRAFTBACK_WIN_SIGN_CMD` cho `signtool.exe` (sẵn sàng cắm SignPath / Azure Trusted Signing).
+- [x] Cập nhật [plan.md](plan.md), [testing.md](testing.md) (thêm Windows Testing Runbook), và [log.md](log.md).
+
+**Tiêu chí xong Phase 4:** Đã chạy `scripts\build-windows-release.ps1` trên Windows 11 ARM64 VM (tạo `Draftback-v0.1.0-windows-arm64-setup.exe` ~9.5 MB + `portable.zip` ~9.4 MB + `.sha256` khớp), test silent install `/S` (cài đủ binaries + `Uninstall.exe` + chạy `draftback-daemon.exe`) và silent uninstall `/S` (xoá sạch `%LOCALAPPDATA%\Programs\Draftback`).
 
 ---
 
