@@ -96,6 +96,10 @@ fn run_windows() -> i32 {
         }
     };
 
+    if !engine.is_onboarding_completed() {
+        tray::launch_ui_helper("drafts");
+    }
+
     let tray_res = tray::run_tray_message_loop(Arc::clone(&engine));
     ipc_server.stop();
     if let Err(err) = tray_res {

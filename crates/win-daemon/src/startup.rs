@@ -1,7 +1,10 @@
 //! Single-instance mutex, HKCU Run auto-start, and optional Elevated Scheduled Task.
 
 use std::os::windows::ffi::OsStrExt;
+use std::os::windows::process::CommandExt;
 use std::process::Command;
+
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 use windows::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE};
 use windows::Win32::System::Registry::{
@@ -119,6 +122,7 @@ pub fn set_open_at_login(enabled: bool) -> Result<(), String> {
 pub fn is_elevated_task_installed() -> bool {
     Command::new("schtasks.exe")
         .args(["/Query", "/TN", TASK_NAME])
+        .creation_flags(CREATE_NO_WINDOW)
         .output()
         .is_ok_and(|o| o.status.success())
 }
@@ -143,6 +147,7 @@ pub fn set_elevated_mode(enabled: bool) -> Result<(), String> {
             vec!["/Delete", "/TN", TASK_NAME, "/F"]
         };
         let mut cmd = Command::new("schtasks.exe");
+        cmd.creation_flags(CREATE_NO_WINDOW);
         cmd.args(&split_args);
         if enabled {
             cmd.arg(format!("\"{}\"", exe.display()));

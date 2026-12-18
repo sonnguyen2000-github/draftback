@@ -18,6 +18,15 @@ const RELEASES_DOWNLOAD_BASE: &str =
 #[cfg(target_os = "windows")]
 const CHECK_INTERVAL_SECS: u64 = 6 * 60 * 60;
 
+#[cfg(target_os = "windows")]
+fn hidden_command(program: &str) -> std::process::Command {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let mut cmd = std::process::Command::new(program);
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    cmd
+}
+
 /// Parses semantic version components from strings like `"v0.1.3"`, `"0.2.0-beta.1"`.
 pub fn normalize_version(version: &str) -> Vec<u32> {
     let trimmed = version.trim();
@@ -166,7 +175,7 @@ impl UpdateChecker {
 
         let ts = now_ms();
         let url = format!("{RELEASES_LATEST_URL}?cb={ts}");
-        let output = std::process::Command::new("curl.exe")
+        let output = hidden_command("curl.exe")
             .args(["-fsSLI", "-o", "NUL", "-w", "%{url_effective}", &url])
             .output();
 
@@ -227,7 +236,7 @@ impl UpdateChecker {
         };
 
         // Try WinGet first if installed.
-        if let Ok(out) = std::process::Command::new("winget.exe")
+        if let Ok(out) = hidden_command("winget.exe")
             .args([
                 "upgrade",
                 "--id",
@@ -267,12 +276,12 @@ impl UpdateChecker {
             g.install_progress = 0.4;
         }
 
-        let dl_setup = std::process::Command::new("curl.exe")
+        let dl_setup = hidden_command("curl.exe")
             .args(["-fsSL", "-o"])
             .arg(&setup_path)
             .arg(&setup_url)
             .status();
-        let dl_sha = std::process::Command::new("curl.exe")
+        let dl_sha = hidden_command("curl.exe")
             .args(["-fsSL", "-o"])
             .arg(&sha_path)
             .arg(&sha_url)

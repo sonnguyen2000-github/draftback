@@ -1,6 +1,7 @@
 //! Background hybrid capture worker, encrypted `DraftStore`, and IPC request dispatcher.
 
 use std::fs;
+use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -154,6 +155,10 @@ impl DaemonEngine {
 
     pub fn is_paused(&self) -> bool {
         self.paused.load(Ordering::Acquire)
+    }
+
+    pub fn is_onboarding_completed(&self) -> bool {
+        self.onboarding.lock().is_ok_and(|g| g.completed)
     }
 
     pub fn toggle_paused(&self) -> bool {
@@ -401,6 +406,7 @@ impl DaemonEngine {
                         );
                         let _ = std::process::Command::new("cmd.exe")
                             .args(["/c", &cmd_line])
+                            .creation_flags(0x0800_0000)
                             .spawn();
                     }
                 }
