@@ -53,6 +53,7 @@
       color: var(--text);
       line-height: 1.55;
       -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
     }
 
     a { color: var(--accent); text-decoration: none; }
@@ -113,11 +114,12 @@
       padding: 58px 0 36px;
     }
     .hero-icon {
+      display: block;
       width: 104px;
       height: 104px;
       border-radius: 26px;
       box-shadow: var(--shadow);
-      margin-bottom: 20px;
+      margin: 0 auto 20px;
     }
     .pill {
       display: inline-flex;
@@ -182,30 +184,38 @@
     .btn svg { width: 17px; height: 17px; }
 
     .brew-box {
-      max-width: 520px;
+      max-width: 560px;
       margin: 0 auto;
       background: var(--code-bg);
       border: 1px solid var(--card-border);
       border-radius: 14px;
-      padding: 13px 15px;
+      padding: 13px 14px;
       display: flex;
-      align-items: center;
+      align-items: flex-start;
       gap: 12px;
       text-align: left;
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       font-size: 12.5px;
-      overflow-x: auto;
     }
-    .brew-box code { white-space: pre; color: var(--text); flex: 1; }
+    .brew-box code {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      color: var(--text);
+      flex: 1;
+      min-width: 0;
+      line-height: 1.65;
+    }
     .copy-btn {
       border: 1px solid var(--card-border);
       background: var(--card);
       color: var(--muted);
       border-radius: 8px;
-      padding: 6px 9px;
+      padding: 6px 10px;
       font-size: 11.5px;
       cursor: pointer;
       flex: none;
+      position: sticky;
+      top: 0;
     }
     .copy-btn:hover { color: var(--text); }
     .hero-note { margin-top: 12px; font-size: 12.5px; color: var(--muted); }
@@ -289,23 +299,74 @@
     .platform-card li + li { margin-top: 5px; }
     .platform-card .actions { display: flex; flex-wrap: wrap; gap: 9px; margin-top: auto; }
 
-    .support {
+    .support-card {
       display: grid;
-      grid-template-columns: 1fr auto auto;
-      gap: 18px;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 26px;
       align-items: center;
+      padding: 26px;
     }
-    .support-text p { color: var(--muted); font-size: 14px; margin: 6px 0 14px; }
-    .qr-tile {
-      background: #fff;
+    .support-text p { color: var(--muted); font-size: 14px; margin: 8px 0 16px; }
+    .qr-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 200px);
+      gap: 14px;
+      align-items: stretch;
+    }
+    .qr-card {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      gap: 10px;
+      padding: 14px;
       border-radius: 16px;
-      padding: 10px;
-      text-align: center;
-      color: #1f2937;
       border: 1px solid var(--card-border);
+      background: rgba(127, 127, 127, 0.06);
+      text-align: center;
     }
-    .qr-tile img { width: 150px; height: 150px; display: block; border-radius: 7px; }
-    .qr-tile span { display: block; margin-top: 7px; font-size: 11.5px; font-weight: 600; color: #4b5563; }
+    .qr-brand {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 750;
+      letter-spacing: -0.01em;
+      min-height: 28px;
+    }
+    .brand-mark {
+      width: 26px;
+      height: 26px;
+      border-radius: 8px;
+      background: #fff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+      flex: none;
+    }
+    .brand-mark svg { width: 19px; height: 19px; display: block; }
+    .qr-box {
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      background: #fff;
+      border-radius: 13px;
+      padding: 8px;
+      display: grid;
+      place-items: center;
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.2);
+    }
+    .qr-box img { width: 100%; height: 100%; object-fit: contain; display: block; border-radius: 6px; }
+    .qr-caption {
+      font-size: 11.5px;
+      color: var(--muted);
+      line-height: 1.35;
+      min-height: 2.7em;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
 
     footer {
       padding: 34px 0 44px;
@@ -320,18 +381,33 @@
     }
     footer a { color: var(--muted); }
 
-    @media (max-width: 860px) {
+    @media (max-width: 900px) {
       .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .grid-3 { grid-template-columns: 1fr 1fr; }
-      .support { grid-template-columns: 1fr; justify-items: center; text-align: center; }
-      .support-text { max-width: 560px; }
+      .support-card { grid-template-columns: 1fr; text-align: center; }
+      .support-text { max-width: 600px; margin: 0 auto; }
+      .qr-grid { justify-content: center; }
     }
-    @media (max-width: 620px) {
+    @media (max-width: 640px) {
+      .container { width: calc(100% - 28px); }
+      .nav-links { gap: 12px; }
       .nav-links a:not(.nav-cta) { display: none; }
       .grid-3, .platforms { grid-template-columns: 1fr; }
-      .hero { padding-top: 34px; }
-      .support { justify-items: stretch; }
-      .qr-tile { justify-self: center; }
+      .hero { padding: 34px 0 26px; }
+      .hero-icon { width: 86px; height: 86px; border-radius: 22px; }
+      .cta-row .btn { flex: 1 1 auto; justify-content: center; }
+      .brew-box { flex-direction: column; align-items: stretch; gap: 8px; padding: 12px; }
+      .brew-box .copy-btn { align-self: flex-end; font-size: 11px; padding: 5px 10px; }
+      .metrics { gap: 10px; }
+      .metric { padding: 14px 10px; }
+      .metric strong { font-size: 19px; }
+      .support-card { padding: 18px; gap: 18px; }
+      .qr-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; gap: 10px; }
+      .qr-card { padding: 10px; }
+      .qr-brand { font-size: 11.5px; gap: 6px; }
+      .brand-mark { width: 22px; height: 22px; border-radius: 7px; }
+      .brand-mark svg { width: 16px; height: 16px; }
+      footer { flex-direction: column; text-align: center; }
     }
   </style>
 </head>
@@ -377,7 +453,9 @@
         </a>
       </div>
       <div class="brew-box">
-        <code id="brewCmd">brew tap sonnguyen2000-github/tap &amp;&amp; brew trust --cask sonnguyen2000-github/tap/draftback &amp;&amp; brew install --cask draftback</code>
+        <code id="brewCmd">brew tap sonnguyen2000-github/tap
+brew trust --cask sonnguyen2000-github/tap/draftback
+brew install --cask draftback</code>
         <button class="copy-btn" data-copy="brewCmd">Copy</button>
       </div>
       <div class="hero-note">macOS 14+ (Apple Silicon) · Windows 10/11 (x64 &amp; ARM64) · Rust core + native SwiftUI/iced UI</div>
@@ -469,19 +547,33 @@
     </section>
 
     <section id="support">
-      <div class="card support">
+      <div class="card support-card">
         <div class="support-text">
           <h2 style="margin:0;font-size:26px;letter-spacing:-0.03em;">Support Draftback</h2>
           <p>Draftback is free &amp; open source. If it saves your unsaved text, consider buying me a coffee — thank you! You can also open <strong>About → Support Draftback</strong> inside the app.</p>
           <a class="btn primary" href="https://paypal.me/nsonnh" target="_blank" rel="noreferrer">☕ Donate via PayPal</a>
         </div>
-        <div class="qr-tile">
-          <img src="assets/paypal-qr.png" alt="PayPal QR — paypal.me/nsonnh" />
-          <span>PayPal QR · paypal.me/nsonnh</span>
-        </div>
-        <div class="qr-tile">
-          <img src="assets/vietqr.png" alt="VietQR — NGUYEN HONG SON — Techcombank 1907 1652 4240 10" />
-          <span>VietQR · Techcombank · NGUYEN HONG SON</span>
+        <div class="qr-grid">
+          <div class="qr-card">
+            <div class="qr-brand">
+              <span class="brand-mark" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path fill="#003087" d="M7.1 3.2h6.2c2.9 0 4.7 1.5 4.2 4.3-.5 3-2.5 4.6-5.5 4.6h-2L9.2 16H5.6L7.1 3.2Z"/><path fill="#009cde" d="M10.1 8h6.2c2.9 0 4.7 1.5 4.2 4.3-.5 3-2.5 4.6-5.5 4.6h-2L12.2 21H8.6L10.1 8Z"/></svg>
+              </span>
+              <span>PayPal</span>
+            </div>
+            <div class="qr-box"><img src="assets/paypal-qr.png" alt="PayPal QR — paypal.me/nsonnh" /></div>
+            <span class="qr-caption">Scan or open<br><strong>paypal.me/nsonnh</strong></span>
+          </div>
+          <div class="qr-card">
+            <div class="qr-brand">
+              <span class="brand-mark" aria-hidden="true">
+                <svg viewBox="0 0 28 24"><path fill="#e31e24" d="M8 2.5 15.5 12 8 21.5 0.5 12 8 2.5Zm12 0L27.5 12 20 21.5 12.5 12 20 2.5Z"/></svg>
+              </span>
+              <span>TECHCOMBANK</span>
+            </div>
+            <div class="qr-box"><img src="assets/vietqr.png" alt="VietQR — NGUYEN HONG SON — Techcombank 1907 1652 4240 10" /></div>
+            <span class="qr-caption">NGUYEN HONG SON<br><strong>1907 1652 4240 10</strong></span>
+          </div>
         </div>
       </div>
     </section>
@@ -500,15 +592,32 @@
 </div>
 
 <script>
+  async function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+      try { await navigator.clipboard.writeText(text); return true; } catch (e) {}
+    }
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.top = '-1000px';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) {}
+    document.body.removeChild(ta);
+    return ok;
+  }
+
   document.querySelectorAll('.copy-btn').forEach(function (btn) {
-    btn.addEventListener('click', function () {
+    btn.addEventListener('click', async function () {
       var el = document.getElementById(btn.getAttribute('data-copy'));
       if (!el) return;
-      navigator.clipboard.writeText(el.textContent.trim()).then(function () {
-        var old = btn.textContent;
-        btn.textContent = 'Copied!';
-        setTimeout(function () { btn.textContent = old; }, 1500);
-      });
+      var ok = await copyText(el.textContent.trim());
+      var old = btn.textContent;
+      btn.textContent = ok ? 'Copied!' : 'Copy failed';
+      setTimeout(function () { btn.textContent = old; }, 1500);
     });
   });
 </script>

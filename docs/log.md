@@ -257,3 +257,7 @@
 43. **Stop GitHub Actions billing risk from Windows workflows**
     - *Cause*: Pushing tag `v0.1.0` triggered `Windows Release` (and pushes to `main` triggered `Windows CI`) on paid Windows runners; the tag move consumed ~51 Windows minutes (`Actions Windows` in billing usage).
     - *Fix*: Cancelled queued/in-progress `Windows Release` run `50270360572` (now `cancelled`), disabled both workflows manually via `gh workflow disable`, and changed `.github/workflows/windows-ci.yml` + `.github/workflows/windows-release.yml` to **`workflow_dispatch` only** (no push/tag/PR auto-triggers). Existing `v0.1.0` release assets remain intact. GitHub Pages `pages-build-deployment` remains active (tiny Linux build on docs pushes).
+
+
+44. **Landing page polish: responsive layout, copyable Homebrew command, branded QR cards**
+    - *Details*: `docs/index.html` fixed hero icon centering (`display:block; margin:0 auto`), made Homebrew command wrap in a visible copyable 3-line block with clipboard fallback, redesigned Support section with equal-width QR cards using branded composite QR images (`paypal-qr.png` + `vietqr.png`, generated offline with PayPal / Techcombank logo chip and verified decodable), and improved mobile breakpoints (no horizontal overflow, 2-column QR grid, stacked footer/brew box). `docs/assets/app-icon.png` re-evaluated; README QR images reuse updated branded assets.
