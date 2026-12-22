@@ -1,25 +1,45 @@
-use std::io::{self, Write};
 use std::process::ExitCode;
-use std::thread;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+use std::io::{self, Write};
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+use std::thread;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+use std::time::Duration;
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 use draftback_core::{
-    AppContext, CaptureError, CaptureEvent, DEFAULT_MAX_SNAPSHOT_BYTES, DecodeMode,
-    DraftDebouncer, DraftRecord, DraftStore, KeystrokeBuffer, NewDraft, PlatformCapture,
-    PrivacyConfig, RetentionConfig, decode_vietnamese,
+    AppContext, CaptureError, DEFAULT_MAX_SNAPSHOT_BYTES, DraftDebouncer, KeystrokeBuffer,
+    NewDraft, PlatformCapture, PrivacyConfig,
 };
+use draftback_core::{
+    CaptureEvent, DecodeMode, DraftRecord, DraftStore, RetentionConfig, decode_vietnamese,
+};
+
+#[cfg(target_os = "linux")]
+mod linux;
+mod setup_plan;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let debug = args.iter().any(|a| a == "--debug");
     let decode_mode = parse_decode_mode(&args);
-    let cmd = args.iter().find(|a| !a.starts_with('-')).map(String::as_str);
+    let cmd = args
+        .iter()
+        .find(|a| !a.starts_with('-'))
+        .map(String::as_str);
 
     match cmd {
         Some("history") => run_history(&args, decode_mode),
         Some("search") => run_search(&args, decode_mode),
         Some("prune") => run_prune(),
         _ => {
+            #[cfg(target_os = "linux")]
+            {
+                linux::run_linux(cmd, &args, debug, decode_mode)
+            }
+
             #[cfg(target_os = "macos")]
             {
                 run_macos(cmd, debug, decode_mode)
@@ -30,9 +50,9 @@ fn main() -> ExitCode {
                 run_windows(cmd, debug, decode_mode)
             }
 
-            #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+            #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
             {
-                let _ = (cmd, debug, decode_mode);
+                let _ = (cmd, debug, decode_mode, args);
                 println!("draftback: no platform capture backend configured for this OS");
                 ExitCode::SUCCESS
             }
@@ -234,7 +254,9 @@ fn run_macos(cmd: Option<&str>, debug: bool, decode_mode: DecodeMode) -> ExitCod
                     Some(s)
                 }
                 Err(err) => {
-                    eprintln!("warning: encrypted store unavailable ({err}); running without persistence");
+                    eprintln!(
+                        "warning: encrypted store unavailable ({err}); running without persistence"
+                    );
                     None
                 }
             };
@@ -318,7 +340,8 @@ fn run_macos(cmd: Option<&str>, debug: bool, decode_mode: DecodeMode) -> ExitCod
                                 bundle_id: diag.bundle_id,
                                 window_title: diag.window_title,
                             };
-                            if let Some(flushed) = keystroke_buffer.flush_if_app_changed(&ctx, now_ms)
+                            if let Some(flushed) =
+                                keystroke_buffer.flush_if_app_changed(&ctx, now_ms)
                             {
                                 handle_fallback_flush(decode_mode, &flushed, store.as_mut());
                             }
@@ -329,7 +352,11 @@ fn run_macos(cmd: Option<&str>, debug: bool, decode_mode: DecodeMode) -> ExitCod
                                         ev.key,
                                         ev.timestamp_ms,
                                     ) {
-                                        handle_fallback_flush(decode_mode, &flushed, store.as_mut());
+                                        handle_fallback_flush(
+                                            decode_mode,
+                                            &flushed,
+                                            store.as_mut(),
+                                        );
                                     }
                                 }
                             }
@@ -448,7 +475,9 @@ fn run_windows(cmd: Option<&str>, debug: bool, decode_mode: DecodeMode) -> ExitC
                     Some(s)
                 }
                 Err(err) => {
-                    eprintln!("warning: encrypted store unavailable ({err}); running without persistence");
+                    eprintln!(
+                        "warning: encrypted store unavailable ({err}); running without persistence"
+                    );
                     None
                 }
             };
@@ -592,12 +621,19 @@ fn run_windows(cmd: Option<&str>, debug: bool, decode_mode: DecodeMode) -> ExitC
     }
 }
 
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 fn handle_ax_flush(event: &CaptureEvent, store: Option<&mut DraftStore>) {
     print_event("ax", event);
     let _ = io::stdout().flush();
 
-    if let (Some(store), CaptureEvent::TextSnapshot { context, text, timestamp_ms }) =
-        (store, event)
+    if let (
+        Some(store),
+        CaptureEvent::TextSnapshot {
+            context,
+            text,
+            timestamp_ms,
+        },
+    ) = (store, event)
         && let Err(err) = store.save_draft(NewDraft {
             context: context.clone(),
             source: "ax".to_string(),
@@ -611,11 +647,8 @@ fn handle_ax_flush(event: &CaptureEvent, store: Option<&mut DraftStore>) {
     }
 }
 
-fn handle_fallback_flush(
-    mode: DecodeMode,
-    event: &CaptureEvent,
-    store: Option<&mut DraftStore>,
-) {
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn handle_fallback_flush(mode: DecodeMode, event: &CaptureEvent, store: Option<&mut DraftStore>) {
     match event {
         CaptureEvent::TextSnapshot {
             context,

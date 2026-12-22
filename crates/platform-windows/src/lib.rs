@@ -11,12 +11,12 @@ mod window;
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
+#[cfg(not(target_os = "windows"))]
+use draftback_core::KeyInput;
 #[cfg_attr(not(target_os = "windows"), allow(unused_imports))]
 use draftback_core::{
     AppContext, CaptureError, CaptureEvent, PermissionStatus, PlatformCapture, PrivacyConfig,
 };
-#[cfg(not(target_os = "windows"))]
-use draftback_core::KeyInput;
 
 #[cfg(target_os = "windows")]
 pub use keyboard_hook::{HardwareKeyEvent, KeystrokeTapHandle};
@@ -230,7 +230,10 @@ impl PlatformCapture for WindowsCapture {
         }
     }
 
-    fn capture_snapshot(&self, privacy: &PrivacyConfig) -> Result<Option<CaptureEvent>, CaptureError> {
+    fn capture_snapshot(
+        &self,
+        privacy: &PrivacyConfig,
+    ) -> Result<Option<CaptureEvent>, CaptureError> {
         match self.poll_once(privacy, std::process::id())? {
             CaptureStep::Snapshot(ev) => Ok(Some(ev)),
             _ => Ok(None),

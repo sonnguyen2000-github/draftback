@@ -1,0 +1,31 @@
+[package]
+name = "draftback-linux-package"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description.workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[package.metadata.deb]
+name = "draftback"
+maintainer = "Draftback Maintainers <sonnguyen2000-github@users.noreply.github.com>"
+section = "utils"
+priority = "optional"
+depends = ["$auto", "libgtk-4-1", "libadwaita-1-0", "at-spi2-core"]
+recommends = ["gnome-keyring", "gnome-shell-extension-appindicator"]
+maintainer-scripts = "../../packaging/linux/debian"
+assets = [
+    ["target/release/draftback", "usr/bin/draftback", "755"],
+    ["target/release/draftback-daemon", "usr/bin/draftback-daemon", "755"],
+    ["target/release/draftback-tray", "usr/bin/draftback-tray", "755"],
+    ["target/release/draftback-ui", "usr/bin/draftback-ui", "755"],
+    ["../../packaging/linux/65-draftback-input.rules", "usr/lib/udev/rules.d/65-draftback-input.rules", "644"],
+    ["../../packaging/linux/draftback-daemon.service", "usr/lib/systemd/user/draftback-daemon.service", "644"],
+    ["../../packaging/linux/draftback.desktop", "usr/share/applications/draftback.desktop", "644"],
+    ["../../packaging/linux/icons/draftback.png", "usr/share/icons/hicolor/128x128/apps/draftback.png", "644"],
+    ["../../README.md", "usr/share/doc/draftback/README.md", "644"],
+    ["../../docs/linux-plan.md", "usr/share/doc/draftback/linux-plan.md", "644"],
+    ["../../LICENSE", "usr/share/doc/draftback/LICENSE", "644"],
+]

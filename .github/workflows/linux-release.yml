@@ -1,0 +1,108 @@
+name: Linux Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release version without the v prefix (for example 0.1.0)
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build .deb (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    container: ubuntu:22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+
+    steps:
+      - name: Bootstrap Node.js for container actions
+        run: |
+          apt-get update
+          apt-get install -y ca-certificates curl
+          curl -fsSL https://deb.nodesource.com/setup_20.x | bash -
+          apt-get install -y nodejs
+
+      - uses: actions/checkout@v4
+
+      - name: Install Linux build dependencies
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y \
+            build-essential pkg-config libgtk-4-dev libadwaita-1-dev \
+            libssl-dev libudev-dev dpkg-dev liblzma-dev
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@1.92.0
+        with:
+          components: rustfmt
+
+      - name: Cache Cargo registry & build artifacts
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: linux-release-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('**/Cargo.lock') }}
+
+      - name: Install cargo-deb
+        run: cargo install cargo-deb --locked
+
+      - name: Build Debian package
+        env:
+          VERSION: ${{ inputs.version }}
+          ARCH: ${{ matrix.arch }}
+        run: bash scripts/build-linux-release.sh
+
+      - name: Name architecture-specific checksum file
+        run: mv dist/SHA256SUMS "dist/SHA256SUMS-${{ matrix.arch }}"
+
+      - name: Upload Linux package artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: draftback-${{ matrix.arch }}
+          path: |
+            dist/draftback_${{ inputs.version }}-1_${{ matrix.arch }}.deb
+            dist/SHA256SUMS-${{ matrix.arch }}
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub release
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Download architecture artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: draftback-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Combine checksums
+        run: |
+          cat release-assets/SHA256SUMS-amd64 release-assets/SHA256SUMS-arm64 > release-assets/SHA256SUMS
+          (cd release-assets && sha256sum --check SHA256SUMS)
+
+      - name: Publish release assets
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ inputs.version }}
+          target_commitish: ${{ github.sha }}
+          name: Draftback v${{ inputs.version }} (Linux)
+          generate_release_notes: true
+          overwrite_files: true
+          files: |
+            release-assets/draftback_${{ inputs.version }}-1_amd64.deb
+            release-assets/draftback_${{ inputs.version }}-1_arm64.deb
+            release-assets/SHA256SUMS

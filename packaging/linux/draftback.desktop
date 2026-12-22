@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Draftback
+Comment=Recover unsaved desktop drafts
+Exec=draftback-ui
+Icon=draftback
+Terminal=false
+Categories=Utility;
+StartupNotify=true
+X-GNOME-SingleWindow=true

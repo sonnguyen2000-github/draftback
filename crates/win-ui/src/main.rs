@@ -1,6 +1,9 @@
 //! `draftback-ui.exe` — On-demand Pure Rust (`iced`) UI helper for Windows.
 
-#![cfg_attr(all(target_os = "windows", not(debug_assertions)), windows_subsystem = "windows")]
+#![cfg_attr(
+    all(target_os = "windows", not(debug_assertions)),
+    windows_subsystem = "windows"
+)]
 
 mod backend;
 mod format;
@@ -236,7 +239,8 @@ impl App {
             onboarding.as_ref().map(|o| o.step).unwrap_or(0)
         };
 
-        let drafts = backend::list_drafts(String::new(), "auto".to_string(), 120).unwrap_or_default();
+        let drafts =
+            backend::list_drafts(String::new(), "auto".to_string(), 120).unwrap_or_default();
         let error_banner = if status.is_none() {
             Some("Daemon is not running. Start draftback-daemon.exe to capture drafts.".to_string())
         } else {
@@ -471,32 +475,34 @@ impl App {
                     self.save_settings();
                 }
             }
-            Message::ToggleOpenAtLogin(v) => {
-                match backend::set_open_at_login(v) {
-                    Ok(()) => {
-                        self.settings.open_at_login = v;
-                        self.toast = Some(if v {
+            Message::ToggleOpenAtLogin(v) => match backend::set_open_at_login(v) {
+                Ok(()) => {
+                    self.settings.open_at_login = v;
+                    self.toast = Some(
+                        if v {
                             "Enabled Open at login"
                         } else {
                             "Disabled Open at login"
-                        }.to_string());
-                    }
-                    Err(err) => self.error_banner = Some(err),
+                        }
+                        .to_string(),
+                    );
                 }
-            }
-            Message::ToggleRunElevated(v) => {
-                match backend::set_elevated_mode(v) {
-                    Ok(()) => {
-                        self.settings.run_elevated = v;
-                        self.toast = Some(if v {
+                Err(err) => self.error_banner = Some(err),
+            },
+            Message::ToggleRunElevated(v) => match backend::set_elevated_mode(v) {
+                Ok(()) => {
+                    self.settings.run_elevated = v;
+                    self.toast = Some(
+                        if v {
                             "Elevated Task configured (takes effect on next logon/relaunch)"
                         } else {
                             "Elevated Task removed"
-                        }.to_string());
-                    }
-                    Err(err) => self.error_banner = Some(err),
+                        }
+                        .to_string(),
+                    );
                 }
-            }
+                Err(err) => self.error_banner = Some(err),
+            },
             Message::ToggleAutoUpdate(v) => {
                 self.settings.auto_update = v;
                 self.save_settings();
@@ -518,19 +524,17 @@ impl App {
                 self.save_settings();
                 self.reload_drafts();
             }
-            Message::PruneNow => {
-                match backend::prune_now() {
-                    Ok(stats) => {
-                        self.refresh_metadata();
-                        self.reload_drafts();
-                        self.toast = Some(format!(
-                            "Pruned {} expired, {} over-quota",
-                            stats.expired_deleted, stats.cap_deleted
-                        ));
-                    }
-                    Err(err) => self.error_banner = Some(err),
+            Message::PruneNow => match backend::prune_now() {
+                Ok(stats) => {
+                    self.refresh_metadata();
+                    self.reload_drafts();
+                    self.toast = Some(format!(
+                        "Pruned {} expired, {} over-quota",
+                        stats.expired_deleted, stats.cap_deleted
+                    ));
                 }
-            }
+                Err(err) => self.error_banner = Some(err),
+            },
             Message::RequestClearAll => {
                 self.confirm_clear_all = true;
             }
@@ -559,24 +563,20 @@ impl App {
                 backend::uninstall_app();
                 return window::get_latest().and_then(window::close);
             }
-            Message::CheckUpdate => {
-                match backend::check_update() {
-                    Ok(upd) => {
-                        self.update = Some(upd);
-                        self.toast = Some("Checking GitHub Releases...".to_string());
-                    }
-                    Err(err) => self.error_banner = Some(err),
+            Message::CheckUpdate => match backend::check_update() {
+                Ok(upd) => {
+                    self.update = Some(upd);
+                    self.toast = Some("Checking GitHub Releases...".to_string());
                 }
-            }
-            Message::InstallUpdate => {
-                match backend::install_update() {
-                    Ok(upd) => {
-                        self.update = Some(upd);
-                        self.toast = Some("Update installation started".to_string());
-                    }
-                    Err(err) => self.error_banner = Some(err),
+                Err(err) => self.error_banner = Some(err),
+            },
+            Message::InstallUpdate => match backend::install_update() {
+                Ok(upd) => {
+                    self.update = Some(upd);
+                    self.toast = Some("Update installation started".to_string());
                 }
-            }
+                Err(err) => self.error_banner = Some(err),
+            },
             Message::OpenRepo => {
                 backend::open_external_url(GITHUB_REPO_URL);
             }
@@ -736,8 +736,7 @@ impl App {
         }
         if let Some(ref msg) = self.toast {
             col = col.push(
-                container(text(msg).size(12).color(Color::from_rgb8(34, 197, 94)))
-                    .padding([4, 10]),
+                container(text(msg).size(12).color(Color::from_rgb8(34, 197, 94))).padding([4, 10]),
             );
         }
         col.into()
@@ -958,7 +957,8 @@ impl App {
             Color::WHITE
         };
 
-        let right_pane: Element<'_, Message> = if let Some(sel) = self.drafts.get(self.selected_idx) {
+        let right_pane: Element<'_, Message> = if let Some(sel) = self.drafts.get(self.selected_idx)
+        {
             let meta = format!(
                 "{} ({}) · {}",
                 sel.app_name,
@@ -1013,11 +1013,12 @@ impl App {
                 .into()
         };
 
-        let split = row![left_pane, right_pane]
-            .spacing(12)
-            .height(Length::Fill);
+        let split = row![left_pane, right_pane].spacing(12).height(Length::Fill);
 
-        column![top_controls, split].spacing(10).height(Length::Fill).into()
+        column![top_controls, split]
+            .spacing(10)
+            .height(Length::Fill)
+            .into()
     }
 
     fn view_settings(&self, dark: bool) -> Element<'_, Message> {
@@ -1096,12 +1097,9 @@ impl App {
             control: Element<'a, Message>,
         ) -> Element<'a, Message> {
             row![
-                column![
-                    text(title).size(13),
-                    text(subtitle).size(11).color(muted),
-                ]
-                .spacing(2)
-                .width(Length::Fill),
+                column![text(title).size(13), text(subtitle).size(11).color(muted),]
+                    .spacing(2)
+                    .width(Length::Fill),
                 control,
             ]
             .spacing(16)
@@ -1299,7 +1297,9 @@ impl App {
                 windows_card,
                 text("Appearance & Decoder").size(14).color(muted),
                 appearance_card,
-                text("Danger Zone").size(14).color(Color::from_rgb8(239, 68, 68)),
+                text("Danger Zone")
+                    .size(14)
+                    .color(Color::from_rgb8(239, 68, 68)),
                 danger_card,
             ]
             .spacing(8)
@@ -1369,8 +1369,11 @@ impl App {
                 row![
                     image(self.app_icon.clone()).width(48).height(48),
                     column![
-                        text(format!("Draftback for Windows v{}", env!("CARGO_PKG_VERSION")))
-                            .size(18),
+                        text(format!(
+                            "Draftback for Windows v{}",
+                            env!("CARGO_PKG_VERSION")
+                        ))
+                        .size(18),
                         text("Offline-first desktop draft recovery — 100% local, open-source MIT.")
                             .size(13),
                     ]

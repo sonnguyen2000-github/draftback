@@ -99,7 +99,11 @@ fn record_to_dto(
         } else {
             requested_mode
         };
-        decode_fallback(&row.raw_text, effective_mode, row.input_source_id.as_deref())
+        decode_fallback(
+            &row.raw_text,
+            effective_mode,
+            row.input_source_id.as_deref(),
+        )
     } else {
         row.decoded_text
     };
@@ -194,14 +198,8 @@ fn persist_event(
     };
 
     let (decoded_text, input_source_id) = if source == "fallback" {
-        let input_src = current_input_source
-            .lock()
-            .ok()
-            .and_then(|g| g.clone());
-        let pref = fallback_decoder
-            .lock()
-            .map(|g| *g)
-            .unwrap_or_default();
+        let input_src = current_input_source.lock().ok().and_then(|g| g.clone());
+        let pref = fallback_decoder.lock().map(|g| *g).unwrap_or_default();
         let decoded = decode_fallback(text, pref.to_decode_mode(), input_src.as_deref());
         (decoded, input_src)
     } else {
@@ -335,7 +333,9 @@ fn spawn_capture_loop(
                             persist("fallback", &flushed);
                         }
                     }
-                    Ok(CaptureStep::Snapshot(CaptureEvent::TextSnapshot { context, text, .. })) => {
+                    Ok(CaptureStep::Snapshot(CaptureEvent::TextSnapshot {
+                        context, text, ..
+                    })) => {
                         if let Some(prev_ctx) = last_fallback_ctx.take() {
                             for ev in pending_keys.drain(..) {
                                 if let Some(flushed) = keystroke_buffer.push_key(
@@ -532,11 +532,7 @@ pub extern "C" fn draftback_get_status_json(engine: *const DraftbackEngine) -> *
         return ptr::null_mut();
     }
     let eng = unsafe { &*engine };
-    let store_ready = eng
-        .store
-        .lock()
-        .map(|g| g.is_some())
-        .unwrap_or(false);
+    let store_ready = eng.store.lock().map(|g| g.is_some()).unwrap_or(false);
     let paused = eng.paused.load(Ordering::Acquire);
 
     #[cfg(target_os = "macos")]
@@ -591,11 +587,7 @@ pub extern "C" fn draftback_search_drafts_json(
         Err(_) => Vec::new(),
     };
 
-    let default_pref = eng
-        .fallback_decoder
-        .lock()
-        .map(|g| *g)
-        .unwrap_or_default();
+    let default_pref = eng.fallback_decoder.lock().map(|g| *g).unwrap_or_default();
     let items: Vec<DraftItemDto> = rows
         .into_iter()
         .map(|row| record_to_dto(row, decode_mode, default_pref))

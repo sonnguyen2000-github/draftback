@@ -1,0 +1,17 @@
+[package]
+name = "draftback-linux-tray"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description.workspace = true
+
+[[bin]]
+name = "draftback-tray"
+path = "src/main.rs"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+draftback-desktop-ipc = { path = "../desktop-ipc" }
+ksni = { version = "0.3", default-features = false, features = ["blocking", "async-io"] }
+png = "0.17"
+serde = "1"
+serde_json = "1"

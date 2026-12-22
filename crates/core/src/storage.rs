@@ -243,22 +243,34 @@ impl DraftStore {
     }
 
     /// Opens an encrypted in-memory database (primarily for tests).
+    /// Also used for RAM-only fallback when persistent storage is unavailable.
     pub fn open_in_memory(hex_key: &str, retention: RetentionConfig) -> Result<Self, StorageError> {
         let conn = Connection::open_in_memory()?;
         Self::init_connection(conn, hex_key, retention, None)
     }
 
+    /// Opens an encrypted in-memory database with a process-local ephemeral key.
+    ///
+    /// The generated key is never written to the keychain or filesystem.
+    pub fn open_in_memory_default(retention: RetentionConfig) -> Result<Self, StorageError> {
+        Self::open_in_memory(&generate_hex_key(), retention)
+    }
+
     /// Opens the default per-user database using a key stored in the OS Keychain.
     pub fn open_default(retention: RetentionConfig) -> Result<Self, StorageError> {
         let path = default_db_path()?;
-        let (hex_key, created_new) =
-            load_or_create_keychain_key_with_flag(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT)?;
-        if created_new && path.exists() {
-            // A newly generated key cannot decrypt an orphaned DB encrypted by a deleted key.
-            let _ = fs::remove_file(&path);
-            let _ = fs::remove_file(format!("{}-wal", path.display()));
-            let _ = fs::remove_file(format!("{}-shm", path.display()));
-        }
+        let hex_key = match load_keychain_key(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT)? {
+            Some(key) => key,
+            None if path.exists() => {
+                return Err(StorageError::Keychain(
+                    "encryption key is missing while the database exists; preserving the database"
+                        .to_string(),
+                ));
+            }
+            None => load_or_create_keychain_key_with_flag(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT)?.0,
+        };
+        // A newly generated key cannot decrypt an orphaned DB encrypted by a deleted key.
+        // Preserve that DB rather than deleting user data during keychain recovery.
         Self::open(path, &hex_key, retention)
     }
 
@@ -361,7 +373,9 @@ impl DraftStore {
                 let main_len = fs::metadata(path).map(|m| m.len()).unwrap_or(0);
                 let mut wal_os = path.as_os_str().to_os_string();
                 wal_os.push("-wal");
-                let wal_len = fs::metadata(PathBuf::from(wal_os)).map(|m| m.len()).unwrap_or(0);
+                let wal_len = fs::metadata(PathBuf::from(wal_os))
+                    .map(|m| m.len())
+                    .unwrap_or(0);
                 main_len.saturating_add(wal_len)
             }
             None => 0,
@@ -383,7 +397,9 @@ impl DraftStore {
 
     /// Deletes a single draft by row ID.
     pub fn delete_by_id(&mut self, id: i64) -> Result<usize, StorageError> {
-        let deleted = self.conn.execute("DELETE FROM drafts WHERE id = ?1", params![id])?;
+        let deleted = self
+            .conn
+            .execute("DELETE FROM drafts WHERE id = ?1", params![id])?;
         Ok(deleted)
     }
 
@@ -525,16 +541,20 @@ impl DraftStore {
 
     /// Deletes expired drafts (older than `ttl_ms`) and trims oldest rows above `max_total_bytes`.
     pub fn prune(&mut self, now_ms: u64) -> Result<PruneStats, StorageError> {
-        let ttl_cutoff = i64::try_from(now_ms.saturating_sub(self.retention.ttl_ms)).unwrap_or(i64::MAX);
-        let expired_deleted = self
-            .conn
-            .execute("DELETE FROM drafts WHERE updated_at_ms < ?1", params![ttl_cutoff])?;
+        let ttl_cutoff =
+            i64::try_from(now_ms.saturating_sub(self.retention.ttl_ms)).unwrap_or(i64::MAX);
+        let expired_deleted = self.conn.execute(
+            "DELETE FROM drafts WHERE updated_at_ms < ?1",
+            params![ttl_cutoff],
+        )?;
 
         let mut cap_deleted = 0usize;
         let max_bytes = i64::try_from(self.retention.max_total_bytes).unwrap_or(i64::MAX);
         let mut total_bytes: i64 =
             self.conn
-                .query_row("SELECT COALESCE(SUM(byte_len), 0) FROM drafts", [], |r| r.get(0))?;
+                .query_row("SELECT COALESCE(SUM(byte_len), 0) FROM drafts", [], |r| {
+                    r.get(0)
+                })?;
 
         while total_bytes > max_bytes {
             let oldest: Option<(i64, i64)> = self
@@ -583,7 +603,8 @@ impl DraftStore {
              LIMIT ?1",
         )?;
         let rows = stmt.query_map(params![i64::try_from(limit).unwrap_or(100)], row_to_record)?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(StorageError::from)
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(StorageError::from)
     }
 
     /// Searches drafts via FTS5 (`unicode61`) with sanitized prefix matching.
@@ -605,7 +626,8 @@ impl DraftStore {
             params![fts_query, i64::try_from(limit).unwrap_or(100)],
             row_to_record,
         )?;
-        rows.collect::<Result<Vec<_>, _>>().map_err(StorageError::from)
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(StorageError::from)
     }
 }
 
@@ -688,6 +710,12 @@ fn is_valid_hex_key(key: &str) -> bool {
     key.len() == 64 && key.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
+#[cfg(unix)]
+fn set_data_dir_permissions(data_dir: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let _ = fs::set_permissions(data_dir, fs::Permissions::from_mode(0o700));
+}
+
 /// Returns the default per-user SQLite database path and ensures its parent directory exists.
 pub fn default_db_path() -> Result<PathBuf, StorageError> {
     let dirs = ProjectDirs::from("com", "draftback", "draftback")
@@ -696,10 +724,7 @@ pub fn default_db_path() -> Result<PathBuf, StorageError> {
     fs::create_dir_all(data_dir).map_err(|e| StorageError::Io(e.to_string()))?;
 
     #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(data_dir, fs::Permissions::from_mode(0o700));
-    }
+    set_data_dir_permissions(data_dir);
 
     Ok(data_dir.join("drafts.db"))
 }
@@ -717,6 +742,10 @@ pub fn default_settings_path() -> Result<PathBuf, StorageError> {
         .ok_or_else(|| StorageError::Io("cannot resolve user data directory".to_string()))?;
     let data_dir = dirs.data_local_dir();
     fs::create_dir_all(data_dir).map_err(|e| StorageError::Io(e.to_string()))?;
+
+    #[cfg(unix)]
+    set_data_dir_permissions(data_dir);
+
     Ok(data_dir.join("settings.json"))
 }
 
@@ -774,17 +803,24 @@ fn load_or_create_keychain_key_with_flag(
 ) -> Result<(String, bool), StorageError> {
     let entry =
         keyring::Entry::new(service, account).map_err(|e| StorageError::Keychain(e.to_string()))?;
+    if let Some(key) = load_keychain_key(service, account)? {
+        return Ok((key, false));
+    }
+    let key = generate_hex_key();
+    entry
+        .inner
+        .set_password(&key)
+        .map_err(|e| StorageError::Keychain(e.to_string()))?;
+    Ok((key, true))
+}
+
+fn load_keychain_key(service: &str, account: &str) -> Result<Option<String>, StorageError> {
+    let entry =
+        keyring::Entry::new(service, account).map_err(|e| StorageError::Keychain(e.to_string()))?;
     match entry.inner.get_password() {
-        Ok(key) if is_valid_hex_key(&key) => Ok((key, false)),
+        Ok(key) if is_valid_hex_key(&key) => Ok(Some(key)),
         Ok(_) => Err(StorageError::InvalidKey),
-        Err(keyring::Error::NoEntry) => {
-            let key = generate_hex_key();
-            entry
-                .inner
-                .set_password(&key)
-                .map_err(|e| StorageError::Keychain(e.to_string()))?;
-            Ok((key, true))
-        }
+        Err(keyring::Error::NoEntry) => Ok(None),
         Err(err) => Err(StorageError::Keychain(err.to_string())),
     }
 }
@@ -796,9 +832,8 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     use super::{
-        DraftStore, FallbackDecoderPreference, NewDraft, PruneStats, RetentionConfig,
-        StorageError, StorageSettings, ThemePreference, generate_hex_key, load_settings,
-        save_settings,
+        DraftStore, FallbackDecoderPreference, NewDraft, PruneStats, RetentionConfig, StorageError,
+        StorageSettings, ThemePreference, generate_hex_key, load_settings, save_settings,
     };
     use crate::AppContext;
 
@@ -842,7 +877,9 @@ mod tests {
 
         let raw_bytes = fs::read(&path).expect("read db file");
         assert!(
-            !raw_bytes.windows(secret.len()).any(|w| w == secret.as_bytes()),
+            !raw_bytes
+                .windows(secret.len())
+                .any(|w| w == secret.as_bytes()),
             "plaintext secret leaked into encrypted SQLite file"
         );
 
@@ -952,8 +989,8 @@ mod tests {
     #[test]
     fn fts5_search_finds_vietnamese_and_handles_special_chars() {
         let key = generate_hex_key();
-        let mut store =
-            DraftStore::open_in_memory(&key, RetentionConfig::default()).expect("open memory store");
+        let mut store = DraftStore::open_in_memory(&key, RetentionConfig::default())
+            .expect("open memory store");
 
         store
             .save_draft(NewDraft {
@@ -1076,8 +1113,11 @@ mod tests {
         );
 
         // Backward compatibility: JSON missing `ignore_option_shortcuts`, `show_advanced`, `theme`, `run_elevated`.
-        fs::write(&path, r#"{"ttl_hours":24,"max_disk_mb":10,"max_ram_cache_mb":8}"#)
-            .expect("write legacy json");
+        fs::write(
+            &path,
+            r#"{"ttl_hours":24,"max_disk_mb":10,"max_ram_cache_mb":8}"#,
+        )
+        .expect("write legacy json");
         let legacy = load_settings(&path);
         assert!(legacy.ignore_option_shortcuts);
         assert!(!legacy.show_advanced);
@@ -1091,8 +1131,8 @@ mod tests {
     #[test]
     fn store_stats_and_clear_all() {
         let key = generate_hex_key();
-        let mut store =
-            DraftStore::open_in_memory(&key, RetentionConfig::default()).expect("open memory store");
+        let mut store = DraftStore::open_in_memory(&key, RetentionConfig::default())
+            .expect("open memory store");
         store.set_sqlite_cache_kb(2048).expect("set cache_size");
 
         store
@@ -1118,8 +1158,8 @@ mod tests {
     #[test]
     fn ax_unrelated_input_inserts_new_row_instead_of_overwriting() {
         let key = generate_hex_key();
-        let mut store =
-            DraftStore::open_in_memory(&key, RetentionConfig::default()).expect("open memory store");
+        let mut store = DraftStore::open_in_memory(&key, RetentionConfig::default())
+            .expect("open memory store");
         let siri = ctx("Siri", None);
 
         let id1 = store
@@ -1166,8 +1206,8 @@ mod tests {
 
     #[test]
     fn fallback_input_source_splits_sessions_and_settings_roundtrip() {
-        let mut store = DraftStore::open_in_memory(&generate_hex_key(), RetentionConfig::default())
-            .unwrap();
+        let mut store =
+            DraftStore::open_in_memory(&generate_hex_key(), RetentionConfig::default()).unwrap();
         let ctx = AppContext {
             app_name: "Sublime Text".to_string(),
             bundle_id: Some("com.sublimetext.4".to_string()),

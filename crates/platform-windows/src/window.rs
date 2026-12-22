@@ -96,7 +96,11 @@ pub(crate) fn foreground_window_info() -> Option<ForegroundWindowInfo> {
 
     let app_name = exe_name
         .as_deref()
-        .map(|name| name.strip_suffix(".exe").or_else(|| name.strip_suffix(".EXE")).unwrap_or(name))
+        .map(|name| {
+            name.strip_suffix(".exe")
+                .or_else(|| name.strip_suffix(".EXE"))
+                .unwrap_or(name)
+        })
         .filter(|s| !s.is_empty())
         .map(str::to_string)
         .unwrap_or_else(|| format!("PID {pid}"));
@@ -134,7 +138,12 @@ fn query_process_image_path(handle: HANDLE) -> Option<String> {
     let mut buf = vec![0u16; 1024];
     let mut size = u32::try_from(buf.len()).unwrap_or(1024);
     let res = unsafe {
-        QueryFullProcessImageNameW(handle, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut size)
+        QueryFullProcessImageNameW(
+            handle,
+            PROCESS_NAME_WIN32,
+            PWSTR(buf.as_mut_ptr()),
+            &mut size,
+        )
     };
     if res.is_err() || size == 0 {
         return None;

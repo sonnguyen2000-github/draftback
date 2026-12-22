@@ -66,8 +66,13 @@ pub fn app_icon_png_bytes(bundle_id: &str) -> Option<Vec<u8>> {
         let path = url.path()?;
         let image = ws.iconForFile(&path);
         let mut rect = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(32.0, 32.0));
-        let cg_image =
-            unsafe { image.CGImageForProposedRect_context_hints(ptr::NonNull::from(&mut rect).as_ptr(), None, None) }?;
+        let cg_image = unsafe {
+            image.CGImageForProposedRect_context_hints(
+                ptr::NonNull::from(&mut rect).as_ptr(),
+                None,
+                None,
+            )
+        }?;
         let rep = NSBitmapImageRep::initWithCGImage(NSBitmapImageRep::alloc(), &cg_image);
         let empty_props = NSDictionary::new();
         let png = unsafe {

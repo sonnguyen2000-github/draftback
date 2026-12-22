@@ -1,0 +1,23 @@
+#!/bin/sh
+set -e
+
+#DEBHELPER#
+
+case "$1" in
+    configure)
+        if command -v udevadm >/dev/null 2>&1; then
+            udevadm control --reload
+            udevadm trigger --subsystem-match=input
+        fi
+
+        if command -v systemctl >/dev/null 2>&1; then
+            systemctl daemon-reload
+        fi
+
+        if [ -z "${2:-}" ]; then
+            printf '%s\n' "Draftback is installed. Run 'draftback setup' to configure the user daemon."
+        fi
+        ;;
+esac
+
+exit 0

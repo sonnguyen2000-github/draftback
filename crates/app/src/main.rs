@@ -357,24 +357,13 @@ fn get_app_icon(state: State<'_, AppState>, bundle_id: String) -> Option<String>
 
 #[tauri::command]
 fn get_settings(state: State<'_, AppState>) -> StorageSettings {
-    state
-        .settings
-        .lock()
-        .map(|g| *g)
-        .unwrap_or_default()
+    state.settings.lock().map(|g| *g).unwrap_or_default()
 }
 
 fn build_storage_stats_dto(state: &AppState) -> Result<StorageStatsDto, String> {
-    let settings = state
-        .settings
-        .lock()
-        .map(|g| *g)
-        .unwrap_or_default();
-    let (icon_cache_entries, icon_cache_bytes) = state
-        .icon_cache
-        .lock()
-        .map(|g| g.stats())
-        .unwrap_or((0, 0));
+    let settings = state.settings.lock().map(|g| *g).unwrap_or_default();
+    let (icon_cache_entries, icon_cache_bytes) =
+        state.icon_cache.lock().map(|g| g.stats()).unwrap_or((0, 0));
 
     let db_stats = {
         let guard = state
@@ -594,18 +583,15 @@ fn open_main_window(app: &tauri::AppHandle, tab: &str) {
         format!("index.html?tab={tab}")
     };
 
-    if let Ok(win) = tauri::WebviewWindowBuilder::new(
-        app,
-        "main",
-        tauri::WebviewUrl::App(url.into()),
-    )
-    .title("draftback")
-    .inner_size(740.0, 520.0)
-    .center()
-    .always_on_top(true)
-    .resizable(true)
-    .focused(true)
-    .build()
+    if let Ok(win) =
+        tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App(url.into()))
+            .title("draftback")
+            .inner_size(740.0, 520.0)
+            .center()
+            .always_on_top(true)
+            .resizable(true)
+            .focused(true)
+            .build()
     {
         let _ = win.set_focus();
     }
@@ -756,7 +742,9 @@ fn spawn_capture_loop(
                             persist_event(&store, &app_handle, "fallback", &flushed);
                         }
                     }
-                    Ok(CaptureStep::Snapshot(CaptureEvent::TextSnapshot { context, text, .. })) => {
+                    Ok(CaptureStep::Snapshot(CaptureEvent::TextSnapshot {
+                        context, text, ..
+                    })) => {
                         if let Some(prev_ctx) = last_fallback_ctx.take() {
                             for ev in pending_keys.drain(..) {
                                 if let Some(flushed) = keystroke_buffer.push_key(
@@ -843,8 +831,8 @@ fn spawn_capture_loop(
                     last_prune_ms = flush_now_ms;
                 }
 
-                let active = debouncer.is_dirty()
-                    || flush_now_ms.saturating_sub(last_activity_ms) < 1000;
+                let active =
+                    debouncer.is_dirty() || flush_now_ms.saturating_sub(last_activity_ms) < 1000;
                 pending_keys = wait_for_next_poll(tap_handle.as_ref(), active);
             }
         })
@@ -902,18 +890,20 @@ fn main() {
         .map(|p| load_settings(&p))
         .unwrap_or_default();
 
-    let (store_opt, store_error) = match DraftStore::open_default(initial_settings.to_retention_config()) {
-        Ok(mut s) => {
-            let _ = s.set_sqlite_cache_kb(initial_settings.sqlite_cache_kb());
-            let _ = s.prune(current_timestamp_ms());
-            (Some(s), None)
-        }
-        Err(err) => (None, Some(err.to_string())),
-    };
+    let (store_opt, store_error) =
+        match DraftStore::open_default(initial_settings.to_retention_config()) {
+            Ok(mut s) => {
+                let _ = s.set_sqlite_cache_kb(initial_settings.sqlite_cache_kb());
+                let _ = s.prune(current_timestamp_ms());
+                (Some(s), None)
+            }
+            Err(err) => (None, Some(err.to_string())),
+        };
 
     let store = Arc::new(Mutex::new(store_opt));
     let paused = Arc::new(AtomicBool::new(false));
-    let ignore_option_shortcuts = Arc::new(AtomicBool::new(initial_settings.ignore_option_shortcuts));
+    let ignore_option_shortcuts =
+        Arc::new(AtomicBool::new(initial_settings.ignore_option_shortcuts));
     let bg_store = Arc::clone(&store);
     let bg_paused = Arc::clone(&paused);
     let bg_ignore_option = Arc::clone(&ignore_option_shortcuts);
@@ -965,7 +955,13 @@ fn main() {
                 *guard = Some(pause_item.clone());
             }
             let menu = MenuBuilder::new(app)
-                .items(&[&open_item, &pause_item, &settings_item, &about_item, &quit_item])
+                .items(&[
+                    &open_item,
+                    &pause_item,
+                    &settings_item,
+                    &about_item,
+                    &quit_item,
+                ])
                 .build()?;
 
             let _tray = TrayIconBuilder::with_id(TRAY_ID)

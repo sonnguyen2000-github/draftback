@@ -37,6 +37,7 @@ Local-first (drafts stay 100% on-device), open-source desktop draft-recovery dae
 | [apps/macos-swift/Sources/DraftbackDaemon/UpdateChecker.swift](file:///Volumes/T7/draftback/apps/macos-swift/Sources/DraftbackDaemon/UpdateChecker.swift) | Background GitHub Releases check via `releases/latest?cb=<ts>` redirect (launch + 6h, semver compare, cached result) + hybrid silent installer (`brew update-reset` our tap + `brew upgrade --cask draftback` + version verify, else SHA-256/codesign-verified DMG download → mount → swap → relaunch, progress stages + cleanup) + opt-in auto-install toggle (Settings + Onboarding) |
 | [scripts/build-macos-release.sh](file:///Volumes/T7/draftback/scripts/build-macos-release.sh) | Builds signed `Draftback.app`, styled `Draftback-v<ver>-macos-<arch>.dmg` (`dmgbuild`), and `.sha256` |
 | [crates/platform-windows/src/lib.rs](file:///Volumes/T7/draftback/crates/platform-windows/src/lib.rs) | `WindowsCapture` (`IUIAutomation` + `WH_KEYBOARD_LL` + `HKL`/IME detection) |
+| [crates/platform-linux/src/lib.rs](file:///Volumes/T7/draftback/crates/platform-linux/src/lib.rs) | `LinuxCapture` (`AT-SPI` snapshots, privacy-gated evdev tap, X11 fallback metadata) |
 | [crates/win-ipc/src/lib.rs](file:///Volumes/T7/draftback/crates/win-ipc/src/lib.rs) | NDJSON IPC protocol & per-user Named Pipe transport (`\\.\pipe\draftback-<USER_SID>`) |
 | [crates/win-daemon/src/main.rs](file:///Volumes/T7/draftback/crates/win-daemon/src/main.rs) | `draftback-daemon.exe`: Win32 System Tray, `Ctrl+Shift+D`, capture loop, HKCU/Task Scheduler, updater |
 | [crates/win-ui/src/main.rs](file:///Volumes/T7/draftback/crates/win-ui/src/main.rs) | `draftback-ui.exe`: On-demand Pure Rust (`iced` + `tiny-skia`) UI helper |
@@ -66,3 +67,18 @@ Local-first (drafts stay 100% on-device), open-source desktop draft-recovery dae
 - **Per-app capture policy for code editors/IDEs**: allow configuring IDEs (VS Code, Cursor, Sublime, JetBrains) as `ignore` or `delta-only` (since they have hot-exit/Git), while keeping full snapshots for Browser/Chat/Notes.
 - **Dev code-signing helper**: release script auto-detects the stable Apple Development identity (`DRAFTBACK_SIGN_IDENTITY` override) so Keychain ACL + TCC permissions persist across rebuilds/updates.
 - **Cross-platform expansion**: add `crates/platform-windows` (UIAutomation + `SetWindowsHookEx`) implementing `PlatformCapture` — see [docs/windows-plan.md](file:///Volumes/T7/draftback/docs/windows-plan.md) for the full Windows implementation plan.
+
+## Linux (Ubuntu/Debian)
+
+**Trạng thái: M0–M5 đã triển khai; M6 tài liệu và kiểm thử cơ bản trên VM đã hoàn tất một phần.** Trên Ubuntu 26.04 arm64 desktop GNOME Wayland đã xác minh build/package/setup/UI, capture E2E qua AT-SPI và hotkey toàn cục `Ctrl+Shift+D` mở UI đúng tab Drafts từ daemon systemd. Khi Secret Service lỗi, daemon vẫn báo `store_ready=true` với warning và dùng RAM store; không chứng minh lưu DB bền vững. Data dir `0700` đã xác minh. Còn mở: keyring/SQLCipher persistence, PasswordText/denylist, hotkey conflicts/compositor khác GNOME, uninstall thật, đo lại RAM sau đợt sửa mới và distro/architecture khác. Số RAM cũ vượt mục tiêu. Xem [runbook](testing.md#linux-ubuntudebian-amd64--arm64).
+
+- [x] M0 — Nền và tách IPC
+- [x] M1 — platform-linux capture
+- [x] M2 — linux-daemon
+- [x] M3 — CLI Linux và setup
+- [x] M4 — tray và UI GTK4 (StatusNotifierItem + GTK4/libadwaita helper)
+- [x] M5 — đóng gói `.deb` và CI
+- [x] M6 — tài liệu và kiểm thử cơ bản trên Ubuntu arm64 desktop VM (một phần)
+- [ ] M6 còn mở — privacy/password, hotkey conflicts/compositor khác GNOME, keyring/SQLCipher bền vững, uninstall thật, đo lại hiệu năng và các distro/architecture/session khác
+
+Xem [kế hoạch triển khai Linux chi tiết](linux-plan.md) và [runbook kiểm thử](testing.md#linux-ubuntudebian-amd64--arm64). APT repository là milestone/phase 2 trong tương lai, sau khi bản `.deb` chạy ổn định; không thuộc phạm vi triển khai ban đầu.

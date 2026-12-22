@@ -197,13 +197,13 @@ pub fn decode_korean_2set(raw: &str) -> String {
 
     fn combine_medial(v1: u32, v2: u32) -> Option<u32> {
         Some(match (v1, v2) {
-            (8, 0) => 9,   // ㅗ + ㅏ -> ㅘ
-            (8, 1) => 10,  // ㅗ + ㅐ -> ㅙ
-            (8, 20) => 11, // ㅗ + ㅣ -> ㅚ
-            (13, 4) => 14, // ㅜ + ㅓ -> ㅝ
-            (13, 5) => 15, // ㅜ + ㅔ -> ㅞ
-            (13, 20) => 16,// ㅜ + ㅣ -> ㅟ
-            (18, 20) => 19,// ㅡ + ㅣ -> ㅢ
+            (8, 0) => 9,    // ㅗ + ㅏ -> ㅘ
+            (8, 1) => 10,   // ㅗ + ㅐ -> ㅙ
+            (8, 20) => 11,  // ㅗ + ㅣ -> ㅚ
+            (13, 4) => 14,  // ㅜ + ㅓ -> ㅝ
+            (13, 5) => 15,  // ㅜ + ㅔ -> ㅞ
+            (13, 20) => 16, // ㅜ + ㅣ -> ㅟ
+            (18, 20) => 19, // ㅡ + ㅣ -> ㅢ
             _ => return None,
         })
     }
@@ -342,39 +342,134 @@ pub fn decode_korean_2set(raw: &str) -> String {
 /// Decodes ASCII Romaji keystrokes into Japanese Hiragana.
 pub fn decode_japanese_romaji(raw: &str) -> String {
     const TABLE: &[(&str, &str)] = &[
-        ("kya", "きゃ"), ("kyu", "きゅ"), ("kyo", "きょ"),
-        ("sha", "しゃ"), ("shi", "し"),   ("shu", "しゅ"), ("sho", "しょ"),
-        ("sya", "しゃ"), ("syu", "しゅ"), ("syo", "しょ"),
-        ("cha", "ちゃ"), ("chi", "ち"),   ("chu", "ちゅ"), ("cho", "ちょ"),
-        ("tya", "ちゃ"), ("tyu", "ちゅ"), ("tyo", "ちょ"),
+        ("kya", "きゃ"),
+        ("kyu", "きゅ"),
+        ("kyo", "きょ"),
+        ("sha", "しゃ"),
+        ("shi", "し"),
+        ("shu", "しゅ"),
+        ("sho", "しょ"),
+        ("sya", "しゃ"),
+        ("syu", "しゅ"),
+        ("syo", "しょ"),
+        ("cha", "ちゃ"),
+        ("chi", "ち"),
+        ("chu", "ちゅ"),
+        ("cho", "ちょ"),
+        ("tya", "ちゃ"),
+        ("tyu", "ちゅ"),
+        ("tyo", "ちょ"),
         ("tsu", "つ"),
-        ("nya", "にゃ"), ("nyu", "にゅ"), ("nyo", "にょ"),
-        ("hya", "ひゃ"), ("hyu", "ひゅ"), ("hyo", "ひょ"),
-        ("mya", "みゃ"), ("myu", "みゅ"), ("myo", "みょ"),
-        ("rya", "りゃ"), ("ryu", "りゅ"), ("ryo", "りょ"),
-        ("gya", "ぎゃ"), ("gyu", "ぎゅ"), ("gyo", "ぎょ"),
-        ("zya", "じゃ"), ("zyu", "じゅ"), ("zyo", "じょ"),
-        ("jya", "じゃ"), ("jyu", "じゅ"), ("jyo", "じょ"),
-        ("bya", "びゃ"), ("byu", "びゅ"), ("byo", "びょ"),
-        ("pya", "ぴゃ"), ("pyu", "ぴゅ"), ("pyo", "ぴょ"),
-        ("ka", "か"), ("ki", "き"), ("ku", "く"), ("ke", "け"), ("ko", "こ"),
-        ("sa", "さ"), ("si", "し"), ("su", "す"), ("se", "せ"), ("so", "そ"),
-        ("ta", "た"), ("ti", "ち"), ("tu", "つ"), ("te", "て"), ("to", "と"),
-        ("na", "な"), ("ni", "に"), ("nu", "ぬ"), ("ne", "ね"), ("no", "の"),
-        ("ha", "は"), ("hi", "ひ"), ("hu", "ふ"), ("he", "へ"), ("ho", "ほ"),
-        ("fa", "ふぁ"), ("fi", "ふぃ"), ("fu", "ふ"), ("fe", "ふぇ"), ("fo", "ふぉ"),
-        ("ma", "ま"), ("mi", "み"), ("mu", "む"), ("me", "め"), ("mo", "も"),
-        ("ya", "や"), ("yu", "ゆ"), ("yo", "よ"),
-        ("ra", "ら"), ("ri", "り"), ("ru", "る"), ("re", "れ"), ("ro", "ろ"),
-        ("wa", "わ"), ("wi", "ゐ"), ("we", "ゑ"), ("wo", "を"),
-        ("ga", "が"), ("gi", "ぎ"), ("gu", "ぐ"), ("ge", "げ"), ("go", "ご"),
-        ("za", "ざ"), ("zi", "じ"), ("ji", "じ"), ("zu", "ず"), ("ze", "ぜ"), ("zo", "ぞ"),
-        ("ja", "じゃ"), ("ju", "じゅ"), ("jo", "じょ"),
-        ("da", "だ"), ("di", "ぢ"), ("du", "づ"), ("de", "で"), ("do", "ど"),
-        ("ba", "ば"), ("bi", "び"), ("bu", "ぶ"), ("be", "べ"), ("bo", "ぼ"),
-        ("pa", "ぱ"), ("pi", "ぴ"), ("pu", "ぷ"), ("pe", "ぺ"), ("po", "ぽ"),
-        ("nn", "ん"), ("n'", "ん"),
-        ("a", "あ"), ("i", "い"), ("u", "う"), ("e", "え"), ("o", "お"),
+        ("nya", "にゃ"),
+        ("nyu", "にゅ"),
+        ("nyo", "にょ"),
+        ("hya", "ひゃ"),
+        ("hyu", "ひゅ"),
+        ("hyo", "ひょ"),
+        ("mya", "みゃ"),
+        ("myu", "みゅ"),
+        ("myo", "みょ"),
+        ("rya", "りゃ"),
+        ("ryu", "りゅ"),
+        ("ryo", "りょ"),
+        ("gya", "ぎゃ"),
+        ("gyu", "ぎゅ"),
+        ("gyo", "ぎょ"),
+        ("zya", "じゃ"),
+        ("zyu", "じゅ"),
+        ("zyo", "じょ"),
+        ("jya", "じゃ"),
+        ("jyu", "じゅ"),
+        ("jyo", "じょ"),
+        ("bya", "びゃ"),
+        ("byu", "びゅ"),
+        ("byo", "びょ"),
+        ("pya", "ぴゃ"),
+        ("pyu", "ぴゅ"),
+        ("pyo", "ぴょ"),
+        ("ka", "か"),
+        ("ki", "き"),
+        ("ku", "く"),
+        ("ke", "け"),
+        ("ko", "こ"),
+        ("sa", "さ"),
+        ("si", "し"),
+        ("su", "す"),
+        ("se", "せ"),
+        ("so", "そ"),
+        ("ta", "た"),
+        ("ti", "ち"),
+        ("tu", "つ"),
+        ("te", "て"),
+        ("to", "と"),
+        ("na", "な"),
+        ("ni", "に"),
+        ("nu", "ぬ"),
+        ("ne", "ね"),
+        ("no", "の"),
+        ("ha", "は"),
+        ("hi", "ひ"),
+        ("hu", "ふ"),
+        ("he", "へ"),
+        ("ho", "ほ"),
+        ("fa", "ふぁ"),
+        ("fi", "ふぃ"),
+        ("fu", "ふ"),
+        ("fe", "ふぇ"),
+        ("fo", "ふぉ"),
+        ("ma", "ま"),
+        ("mi", "み"),
+        ("mu", "む"),
+        ("me", "め"),
+        ("mo", "も"),
+        ("ya", "や"),
+        ("yu", "ゆ"),
+        ("yo", "よ"),
+        ("ra", "ら"),
+        ("ri", "り"),
+        ("ru", "る"),
+        ("re", "れ"),
+        ("ro", "ろ"),
+        ("wa", "わ"),
+        ("wi", "ゐ"),
+        ("we", "ゑ"),
+        ("wo", "を"),
+        ("ga", "が"),
+        ("gi", "ぎ"),
+        ("gu", "ぐ"),
+        ("ge", "げ"),
+        ("go", "ご"),
+        ("za", "ざ"),
+        ("zi", "じ"),
+        ("ji", "じ"),
+        ("zu", "ず"),
+        ("ze", "ぜ"),
+        ("zo", "ぞ"),
+        ("ja", "じゃ"),
+        ("ju", "じゅ"),
+        ("jo", "じょ"),
+        ("da", "だ"),
+        ("di", "ぢ"),
+        ("du", "づ"),
+        ("de", "で"),
+        ("do", "ど"),
+        ("ba", "ば"),
+        ("bi", "び"),
+        ("bu", "ぶ"),
+        ("be", "べ"),
+        ("bo", "ぼ"),
+        ("pa", "ぱ"),
+        ("pi", "ぴ"),
+        ("pu", "ぷ"),
+        ("pe", "ぺ"),
+        ("po", "ぽ"),
+        ("nn", "ん"),
+        ("n'", "ん"),
+        ("a", "あ"),
+        ("i", "い"),
+        ("u", "う"),
+        ("e", "え"),
+        ("o", "お"),
         ("-", "ー"),
     ];
 
@@ -638,10 +733,19 @@ mod tests {
         let notes = ctx("Notes");
 
         for ch in ['x', 'i', 'n', 'x'] {
-            assert!(buf.push_key(sublime.clone(), KeyInput::Char(ch), 1000).is_none());
+            assert!(
+                buf.push_key(sublime.clone(), KeyInput::Char(ch), 1000)
+                    .is_none()
+            );
         }
-        assert!(buf.push_key(sublime.clone(), KeyInput::Backspace, 1050).is_none());
-        assert!(buf.push_key(sublime.clone(), KeyInput::Enter, 1100).is_none());
+        assert!(
+            buf.push_key(sublime.clone(), KeyInput::Backspace, 1050)
+                .is_none()
+        );
+        assert!(
+            buf.push_key(sublime.clone(), KeyInput::Enter, 1100)
+                .is_none()
+        );
 
         assert!(buf.flush_due(2299).is_none());
         assert_eq!(
@@ -653,7 +757,10 @@ mod tests {
             })
         );
 
-        assert!(buf.push_key(sublime.clone(), KeyInput::Char('a'), 3000).is_none());
+        assert!(
+            buf.push_key(sublime.clone(), KeyInput::Char('a'), 3000)
+                .is_none()
+        );
         let switched = buf.push_key(notes.clone(), KeyInput::Char('b'), 3200);
         assert_eq!(
             switched,
@@ -686,7 +793,10 @@ mod tests {
                 bundle_id: Some("com.sublimetext.4".to_string()),
                 window_title: Some(running_title.clone()),
             };
-            assert!(buf.push_key(ctx, KeyInput::Char(ch), 1000 + idx as u64 * 50).is_none());
+            assert!(
+                buf.push_key(ctx, KeyInput::Char(ch), 1000 + idx as u64 * 50)
+                    .is_none()
+            );
         }
 
         let flushed = buf.flush_due(5000).expect("should flush once after idle");
@@ -710,8 +820,14 @@ mod tests {
         let term = ctx("Terminal");
         let chrome = ctx("Chrome");
 
-        assert!(buf.push_key(term.clone(), KeyInput::Char('l'), 1000).is_none());
-        assert!(buf.push_key(term.clone(), KeyInput::Char('s'), 1050).is_none());
+        assert!(
+            buf.push_key(term.clone(), KeyInput::Char('l'), 1000)
+                .is_none()
+        );
+        assert!(
+            buf.push_key(term.clone(), KeyInput::Char('s'), 1050)
+                .is_none()
+        );
 
         // Switching to Chrome without typing anything yet must still flush "ls".
         let flushed = buf.flush_if_app_changed(&chrome, 1100);
@@ -784,7 +900,9 @@ mod tests {
             DecodeMode::Korean2Set
         );
         assert_eq!(
-            resolve_decode_mode_for_input_source(Some("com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese")),
+            resolve_decode_mode_for_input_source(Some(
+                "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese"
+            )),
             DecodeMode::JapaneseRomaji
         );
         assert_eq!(resolve_decode_mode_for_input_source(None), DecodeMode::Raw);
@@ -835,9 +953,18 @@ mod tests {
             window_title: None,
         };
         let mut buf = KeystrokeBuffer::new(500, 1024);
-        assert!(buf.push_key(ctx.clone(), KeyInput::Char('m'), 1000).is_none());
-        assert!(buf.push_key(ctx.clone(), KeyInput::Char('d'), 1010).is_none());
-        assert!(buf.push_key(ctx.clone(), KeyInput::Char('g'), 1020).is_none());
+        assert!(
+            buf.push_key(ctx.clone(), KeyInput::Char('m'), 1000)
+                .is_none()
+        );
+        assert!(
+            buf.push_key(ctx.clone(), KeyInput::Char('d'), 1010)
+                .is_none()
+        );
+        assert!(
+            buf.push_key(ctx.clone(), KeyInput::Char('g'), 1020)
+                .is_none()
+        );
         assert!(buf.flush_due(1600).is_some());
 
         for i in 0..3 {
@@ -846,11 +973,19 @@ mod tests {
                     .is_none()
             );
         }
-        assert!(buf.push_key(ctx.clone(), KeyInput::Char('d'), 2030).is_none());
-        assert!(buf.push_key(ctx.clone(), KeyInput::Char('m'), 2040).is_none());
+        assert!(
+            buf.push_key(ctx.clone(), KeyInput::Char('d'), 2030)
+                .is_none()
+        );
+        assert!(
+            buf.push_key(ctx.clone(), KeyInput::Char('m'), 2040)
+                .is_none()
+        );
         assert!(buf.push_key(ctx, KeyInput::Char('g'), 2050).is_none());
 
-        let ev = buf.flush_due(2600).expect("must flush cross-chunk backspace edit");
+        let ev = buf
+            .flush_due(2600)
+            .expect("must flush cross-chunk backspace edit");
         match ev {
             CaptureEvent::TextSnapshot { text, .. } => assert_eq!(text, "\x08\x08\x08dmg"),
             _ => panic!("expected TextSnapshot"),

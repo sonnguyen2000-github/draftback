@@ -78,7 +78,8 @@ impl KeystrokeTapHandle {
 
     /// Updates whether `Alt`-modified shortcuts are ignored (mirrors macOS Option toggle).
     pub fn set_ignore_option_shortcuts(&self, ignore: bool) {
-        self.ignore_option_shortcuts.store(ignore, Ordering::Relaxed);
+        self.ignore_option_shortcuts
+            .store(ignore, Ordering::Relaxed);
     }
 }
 
@@ -140,7 +141,9 @@ pub(crate) fn start_keystroke_tap(debug: bool) -> Result<KeystrokeTapHandle, Cap
 
             let _ = UnhookWindowsHookEx(hook);
         })
-        .map_err(|err| CaptureError::Platform(format!("failed to spawn keyboard hook thread: {err}")))?;
+        .map_err(|err| {
+            CaptureError::Platform(format!("failed to spawn keyboard hook thread: {err}"))
+        })?;
 
     match ready_rx.recv() {
         Ok(Ok(_tid)) => Ok(KeystrokeTapHandle {
@@ -155,7 +158,9 @@ pub(crate) fn start_keystroke_tap(debug: bool) -> Result<KeystrokeTapHandle, Cap
         }
         Err(_) => {
             let _ = handle.join();
-            Err(CaptureError::Platform("keyboard hook thread exited unexpectedly".to_string()))
+            Err(CaptureError::Platform(
+                "keyboard hook thread exited unexpectedly".to_string(),
+            ))
         }
     }
 }

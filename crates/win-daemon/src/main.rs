@@ -1,6 +1,9 @@
 //! `draftback-daemon.exe` entrypoint: Win32 tray + hotkey + Named Pipe IPC + capture daemon.
 
-#![cfg_attr(all(target_os = "windows", not(debug_assertions)), windows_subsystem = "windows")]
+#![cfg_attr(
+    all(target_os = "windows", not(debug_assertions)),
+    windows_subsystem = "windows"
+)]
 
 #[cfg(target_os = "windows")]
 mod engine;
@@ -44,11 +47,26 @@ fn run_windows() -> i32 {
             limit: 10,
         });
         println!("ipc_probe_latency_ms={elapsed_ms:.2}");
-        println!("status={}", serde_json::to_string(&status).unwrap_or_default());
-        println!("stats={}", serde_json::to_string(&stats).unwrap_or_default());
-        println!("pause={}", serde_json::to_string(&pause).unwrap_or_default());
-        println!("resume={}", serde_json::to_string(&resume).unwrap_or_default());
-        println!("drafts={}", serde_json::to_string(&drafts).unwrap_or_default());
+        println!(
+            "status={}",
+            serde_json::to_string(&status).unwrap_or_default()
+        );
+        println!(
+            "stats={}",
+            serde_json::to_string(&stats).unwrap_or_default()
+        );
+        println!(
+            "pause={}",
+            serde_json::to_string(&pause).unwrap_or_default()
+        );
+        println!(
+            "resume={}",
+            serde_json::to_string(&resume).unwrap_or_default()
+        );
+        println!(
+            "drafts={}",
+            serde_json::to_string(&drafts).unwrap_or_default()
+        );
         return if status.is_ok_and(|r| r.ok) { 0 } else { 1 };
     }
 

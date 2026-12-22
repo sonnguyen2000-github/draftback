@@ -69,8 +69,8 @@ pub fn run_tray_message_loop(engine: Arc<DaemonEngine>) -> Result<(), String> {
     let _ = TRAY_ENGINE.set(Arc::clone(&engine));
 
     let class_name = to_wide_null("DraftbackDaemonTrayWindow");
-    let hinstance = unsafe { GetModuleHandleW(None) }
-        .map_err(|e| format!("GetModuleHandleW failed: {e}"))?;
+    let hinstance =
+        unsafe { GetModuleHandleW(None) }.map_err(|e| format!("GetModuleHandleW failed: {e}"))?;
 
     let wc = WNDCLASSW {
         lpfnWndProc: Some(tray_wnd_proc),
@@ -145,7 +145,9 @@ unsafe extern "system" fn tray_wnd_proc(
         }
         WM_TRAY_ICON => {
             let event = (lparam.0 as u32) & 0xFFFF;
-            if event == WM_RBUTTONUP || event == 0x0202 /* WM_LBUTTONUP */ {
+            if event == WM_RBUTTONUP || event == 0x0202
+            /* WM_LBUTTONUP */
+            {
                 show_tray_menu(hwnd);
             }
             LRESULT(0)
@@ -245,24 +247,43 @@ fn show_tray_menu(hwnd: HWND) {
     let update = TRAY_ENGINE.get().map(|e| e.updater.snapshot());
 
     let open_txt = to_wide_null("Open Draftback\tCtrl+Shift+D");
-    let pause_txt = to_wide_null(if paused { "Resume Capture" } else { "Pause Capture" });
+    let pause_txt = to_wide_null(if paused {
+        "Resume Capture"
+    } else {
+        "Pause Capture"
+    });
     let settings_txt = to_wide_null("Settings...");
     let about_txt = to_wide_null("About Draftback");
     let quit_txt = to_wide_null("Quit");
 
     unsafe {
         let _ = AppendMenuW(hmenu, MF_STRING, CMD_OPEN_DRAFTS, PCWSTR(open_txt.as_ptr()));
-        let _ = AppendMenuW(hmenu, MF_STRING, CMD_TOGGLE_PAUSE, PCWSTR(pause_txt.as_ptr()));
+        let _ = AppendMenuW(
+            hmenu,
+            MF_STRING,
+            CMD_TOGGLE_PAUSE,
+            PCWSTR(pause_txt.as_ptr()),
+        );
         let _ = AppendMenuW(hmenu, MF_SEPARATOR, 0, None);
         if let Some(ref upd) = update
             && upd.update_available
             && let Some(ref ver) = upd.latest_version
         {
             let upd_txt = to_wide_null(&format!("Install Update (v{ver})"));
-            let _ = AppendMenuW(hmenu, MF_STRING, CMD_INSTALL_UPDATE, PCWSTR(upd_txt.as_ptr()));
+            let _ = AppendMenuW(
+                hmenu,
+                MF_STRING,
+                CMD_INSTALL_UPDATE,
+                PCWSTR(upd_txt.as_ptr()),
+            );
             let _ = AppendMenuW(hmenu, MF_SEPARATOR, 0, None);
         }
-        let _ = AppendMenuW(hmenu, MF_STRING, CMD_OPEN_SETTINGS, PCWSTR(settings_txt.as_ptr()));
+        let _ = AppendMenuW(
+            hmenu,
+            MF_STRING,
+            CMD_OPEN_SETTINGS,
+            PCWSTR(settings_txt.as_ptr()),
+        );
         let _ = AppendMenuW(hmenu, MF_STRING, CMD_OPEN_ABOUT, PCWSTR(about_txt.as_ptr()));
         let _ = AppendMenuW(hmenu, MF_SEPARATOR, 0, None);
         let _ = AppendMenuW(hmenu, MF_STRING, CMD_QUIT, PCWSTR(quit_txt.as_ptr()));

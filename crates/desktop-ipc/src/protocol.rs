@@ -210,7 +210,8 @@ mod tests {
 
         let err_resp = IpcResponse::err("boom");
         let err_line = encode_ndjson_line(&err_resp).expect("encode err");
-        let err_parsed: IpcResponse = serde_json::from_str(err_line.trim_end()).expect("decode err");
+        let err_parsed: IpcResponse =
+            serde_json::from_str(err_line.trim_end()).expect("decode err");
         assert!(!err_parsed.ok);
         assert_eq!(err_parsed.error.as_deref(), Some("boom"));
     }

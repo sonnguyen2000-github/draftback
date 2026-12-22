@@ -59,8 +59,16 @@ pub fn is_open_at_login() -> bool {
     let subkey = to_wide_null(RUN_SUBKEY);
     let value_name = to_wide_null(RUN_VALUE_NAME);
     let mut hkey = HKEY::default();
-    if unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, PCWSTR(subkey.as_ptr()), 0, KEY_READ, &mut hkey) }
-        .is_err()
+    if unsafe {
+        RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            PCWSTR(subkey.as_ptr()),
+            0,
+            KEY_READ,
+            &mut hkey,
+        )
+    }
+    .is_err()
     {
         return false;
     }
@@ -98,8 +106,7 @@ pub fn set_open_at_login(enabled: bool) -> Result<(), String> {
     .map_err(|e| format!("failed to open HKCU Run key: {e}"))?;
 
     let result = if enabled {
-        let exe = std::env::current_exe()
-            .map_err(|e| format!("current_exe failed: {e}"))?;
+        let exe = std::env::current_exe().map_err(|e| format!("current_exe failed: {e}"))?;
         let quoted = format!("\"{}\"", exe.display());
         let wide_val = to_wide_null(&quoted);
         let bytes = unsafe {

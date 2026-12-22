@@ -126,7 +126,8 @@ impl KeystrokeTapHandle {
 
     /// Updates whether `Option` (`Alternate`) key combinations are filtered out.
     pub fn set_ignore_option_shortcuts(&self, ignore: bool) {
-        self.ignore_option_shortcuts.store(ignore, Ordering::Release);
+        self.ignore_option_shortcuts
+            .store(ignore, Ordering::Release);
     }
 }
 
@@ -227,11 +228,13 @@ pub fn start_keystroke_tap(debug: bool) -> Result<KeystrokeTapHandle, CaptureErr
                 CFRelease(port);
             }
         })
-        .map_err(|err| CaptureError::Platform(format!("failed to spawn event-tap thread: {err}")))?;
+        .map_err(|err| {
+            CaptureError::Platform(format!("failed to spawn event-tap thread: {err}"))
+        })?;
 
-    let rl_addr = ready_rx
-        .recv()
-        .map_err(|_| CaptureError::Platform("event-tap thread exited before ready".to_string()))??;
+    let rl_addr = ready_rx.recv().map_err(|_| {
+        CaptureError::Platform("event-tap thread exited before ready".to_string())
+    })??;
 
     Ok(KeystrokeTapHandle {
         rx,
@@ -265,7 +268,8 @@ unsafe extern "C" fn event_tap_callback(
         return event;
     }
 
-    let source_pid = unsafe { CGEventGetIntegerValueField(event, K_CG_EVENT_SOURCE_UNIX_PROCESS_ID) };
+    let source_pid =
+        unsafe { CGEventGetIntegerValueField(event, K_CG_EVENT_SOURCE_UNIX_PROCESS_ID) };
     let user_data = unsafe { CGEventGetIntegerValueField(event, K_CG_EVENT_SOURCE_USER_DATA) };
     let state_id = unsafe { CGEventGetIntegerValueField(event, K_CG_EVENT_SOURCE_STATE_ID) };
     let flags = unsafe { CGEventGetFlags(event) };
@@ -274,12 +278,7 @@ unsafe extern "C" fn event_tap_callback(
     let mut utf16 = [0u16; 8];
     let mut actual_len: usize = 0;
     unsafe {
-        CGEventKeyboardGetUnicodeString(
-            event,
-            utf16.len(),
-            &mut actual_len,
-            utf16.as_mut_ptr(),
-        );
+        CGEventKeyboardGetUnicodeString(event, utf16.len(), &mut actual_len, utf16.as_mut_ptr());
     }
     let unicode = String::from_utf16_lossy(&utf16[..actual_len.min(utf16.len())]);
 
@@ -330,8 +329,23 @@ pub fn map_keycode_to_input(keycode: i64, unicode_chars: &str) -> Option<KeyInpu
         36 | 76 => Some(KeyInput::Enter),
         48 => Some(KeyInput::Tab),
         // Esc, ForwardDelete, navigation keys, and F1..F20
-        53 | 117 | 115 | 116 | 119 | 121 | 123..=126 | 96..=101 | 103 | 105 | 107 | 109 | 111
-        | 113 | 118 | 120 | 122 => None,
+        53
+        | 117
+        | 115
+        | 116
+        | 119
+        | 121
+        | 123..=126
+        | 96..=101
+        | 103
+        | 105
+        | 107
+        | 109
+        | 111
+        | 113
+        | 118
+        | 120
+        | 122 => None,
         _ => unicode_chars
             .chars()
             .find(|c| !c.is_control())
@@ -349,9 +363,8 @@ fn current_timestamp_ms() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::{
-        K_CG_EVENT_FLAG_MASK_ALTERNATE, K_CG_EVENT_FLAG_MASK_COMMAND,
-        K_CG_EVENT_FLAG_MASK_CONTROL, K_CG_EVENT_FLAG_MASK_SECONDARY_FN, is_hardware_key_event,
-        map_keycode_to_input,
+        K_CG_EVENT_FLAG_MASK_ALTERNATE, K_CG_EVENT_FLAG_MASK_COMMAND, K_CG_EVENT_FLAG_MASK_CONTROL,
+        K_CG_EVENT_FLAG_MASK_SECONDARY_FN, is_hardware_key_event, map_keycode_to_input,
     };
     use draftback_core::KeyInput;
 
@@ -362,11 +375,31 @@ mod tests {
         assert!(is_hardware_key_event(0, 1 << 17, true));
         assert!(is_hardware_key_event(0, 1 << 16, true));
         assert!(!is_hardware_key_event(1234, 0, true));
-        assert!(!is_hardware_key_event(0, K_CG_EVENT_FLAG_MASK_COMMAND, true));
-        assert!(!is_hardware_key_event(0, K_CG_EVENT_FLAG_MASK_CONTROL, true));
-        assert!(!is_hardware_key_event(0, K_CG_EVENT_FLAG_MASK_SECONDARY_FN, true));
-        assert!(!is_hardware_key_event(0, K_CG_EVENT_FLAG_MASK_ALTERNATE, true));
-        assert!(is_hardware_key_event(0, K_CG_EVENT_FLAG_MASK_ALTERNATE, false));
+        assert!(!is_hardware_key_event(
+            0,
+            K_CG_EVENT_FLAG_MASK_COMMAND,
+            true
+        ));
+        assert!(!is_hardware_key_event(
+            0,
+            K_CG_EVENT_FLAG_MASK_CONTROL,
+            true
+        ));
+        assert!(!is_hardware_key_event(
+            0,
+            K_CG_EVENT_FLAG_MASK_SECONDARY_FN,
+            true
+        ));
+        assert!(!is_hardware_key_event(
+            0,
+            K_CG_EVENT_FLAG_MASK_ALTERNATE,
+            true
+        ));
+        assert!(is_hardware_key_event(
+            0,
+            K_CG_EVENT_FLAG_MASK_ALTERNATE,
+            false
+        ));
     }
 
     #[test]

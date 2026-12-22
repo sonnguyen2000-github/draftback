@@ -92,6 +92,13 @@ impl Default for PrivacyConfig {
                 "keepassxc.exe".to_string(),
                 "credentialuibroker.exe".to_string(),
                 "lockapp.exe".to_string(),
+                // Linux
+                "org.keepassxc.KeePassXC".to_string(),
+                "bitwarden".to_string(),
+                "1password".to_string(),
+                "org.gnome.seahorse.Application".to_string(),
+                "keepass".to_string(),
+                "keepassxc".to_string(),
             ],
             ignore_secure_fields: true,
         }
@@ -130,7 +137,10 @@ pub trait PlatformCapture {
     }
 
     /// Captures a single text snapshot from the currently focused input control.
-    fn capture_snapshot(&self, privacy: &PrivacyConfig) -> Result<Option<CaptureEvent>, CaptureError>;
+    fn capture_snapshot(
+        &self,
+        privacy: &PrivacyConfig,
+    ) -> Result<Option<CaptureEvent>, CaptureError>;
 }
 
 /// Debounces text snapshots using baseline-on-focus and flushes on idle or context change.
@@ -215,7 +225,11 @@ impl DraftDebouncer {
                         let stored = if text.len() <= self.max_snapshot_bytes {
                             text.clone()
                         } else {
-                            extract_edit_window(&current.last_observed, &text, self.max_snapshot_bytes)
+                            extract_edit_window(
+                                &current.last_observed,
+                                &text,
+                                self.max_snapshot_bytes,
+                            )
                         };
                         current.dirty = !stored.trim().is_empty();
                         current.stored_text = stored;
@@ -329,6 +343,9 @@ mod tests {
         assert!(!config.is_allowed(Some("com.1password.1password"), false));
         assert!(!config.is_allowed(Some("com.bitwarden.desktop"), false));
         assert!(!config.is_allowed(Some("com.apple.keychainaccess"), false));
+        assert!(!config.is_allowed(Some("org.keepassxc.KeePassXC"), false));
+        assert!(!config.is_allowed(Some("org.gnome.seahorse.Application"), false));
+        assert!(!config.is_allowed(Some("bitwarden"), false));
     }
 
     #[test]
@@ -345,7 +362,11 @@ mod tests {
 
         assert!(
             debouncer
-                .observe(editor.clone(), "fn main() { /* 5000 lines */ }".to_string(), 1000)
+                .observe(
+                    editor.clone(),
+                    "fn main() { /* 5000 lines */ }".to_string(),
+                    1000
+                )
                 .is_none()
         );
         assert!(debouncer.flush_due(5000).is_none());
@@ -357,8 +378,16 @@ mod tests {
         let mut debouncer = DraftDebouncer::new(1200);
         let notes = ctx("Notes", Some("Draft"));
 
-        assert!(debouncer.observe(notes.clone(), String::new(), 900).is_none());
-        assert!(debouncer.observe(notes.clone(), "hello".to_string(), 1000).is_none());
+        assert!(
+            debouncer
+                .observe(notes.clone(), String::new(), 900)
+                .is_none()
+        );
+        assert!(
+            debouncer
+                .observe(notes.clone(), "hello".to_string(), 1000)
+                .is_none()
+        );
         assert!(debouncer.flush_due(2199).is_none());
 
         let event = debouncer.flush_due(2200);
@@ -372,7 +401,11 @@ mod tests {
         );
 
         assert!(debouncer.flush_due(3000).is_none());
-        assert!(debouncer.observe(notes, "hello".to_string(), 3100).is_none());
+        assert!(
+            debouncer
+                .observe(notes, "hello".to_string(), 3100)
+                .is_none()
+        );
         assert!(debouncer.flush_due(5000).is_none());
     }
 
@@ -382,8 +415,16 @@ mod tests {
         let notes = ctx("Notes", Some("Note 1"));
         let slack = ctx("Slack", Some("#general"));
 
-        assert!(debouncer.observe(notes.clone(), String::new(), 900).is_none());
-        assert!(debouncer.observe(notes.clone(), "unsaved note".to_string(), 1000).is_none());
+        assert!(
+            debouncer
+                .observe(notes.clone(), String::new(), 900)
+                .is_none()
+        );
+        assert!(
+            debouncer
+                .observe(notes.clone(), "unsaved note".to_string(), 1000)
+                .is_none()
+        );
 
         let flushed = debouncer.observe(slack.clone(), "existing chat".to_string(), 1400);
         assert_eq!(
@@ -398,7 +439,11 @@ mod tests {
         // Slack only received its initial baseline, so it must not flush without an edit.
         assert!(debouncer.flush_due(3000).is_none());
 
-        assert!(debouncer.observe(slack.clone(), "existing chat hi".to_string(), 3100).is_none());
+        assert!(
+            debouncer
+                .observe(slack.clone(), "existing chat hi".to_string(), 3100)
+                .is_none()
+        );
         assert_eq!(
             debouncer.flush_due(4300),
             Some(CaptureEvent::TextSnapshot {
@@ -421,7 +466,9 @@ mod tests {
         assert!(debouncer.observe(editor.clone(), baseline, 1000).is_none());
         assert!(debouncer.observe(editor, edited, 1100).is_none());
 
-        let flushed = debouncer.flush_due(2100).expect("edited oversized draft should flush");
+        let flushed = debouncer
+            .flush_due(2100)
+            .expect("edited oversized draft should flush");
         match flushed {
             CaptureEvent::TextSnapshot { text, .. } => {
                 assert!(text.len() <= 16);
@@ -436,12 +483,24 @@ mod tests {
         let mut debouncer = DraftDebouncer::new(1200);
         let notes = ctx("Notes", None);
 
-        assert!(debouncer.observe(notes.clone(), "abc".to_string(), 900).is_none());
-        assert!(debouncer.observe(notes.clone(), String::new(), 1000).is_none());
+        assert!(
+            debouncer
+                .observe(notes.clone(), "abc".to_string(), 900)
+                .is_none()
+        );
+        assert!(
+            debouncer
+                .observe(notes.clone(), String::new(), 1000)
+                .is_none()
+        );
         assert!(debouncer.flush_due(3000).is_none());
         assert!(debouncer.flush_now(3000).is_none());
 
-        assert!(debouncer.observe(notes, "   \n\t ".to_string(), 3100).is_none());
+        assert!(
+            debouncer
+                .observe(notes, "   \n\t ".to_string(), 3100)
+                .is_none()
+        );
         assert!(debouncer.flush_due(5000).is_none());
     }
 
@@ -450,8 +509,16 @@ mod tests {
         let mut debouncer = DraftDebouncer::new(1200);
         let chat = ctx("Slack", Some("#general"));
 
-        assert!(debouncer.observe(chat.clone(), String::new(), 900).is_none());
-        assert!(debouncer.observe(chat.clone(), "hello world".to_string(), 1000).is_none());
+        assert!(
+            debouncer
+                .observe(chat.clone(), String::new(), 900)
+                .is_none()
+        );
+        assert!(
+            debouncer
+                .observe(chat.clone(), "hello world".to_string(), 1000)
+                .is_none()
+        );
         assert!(debouncer.is_dirty());
 
         let flushed = debouncer.observe(chat, String::new(), 1100);
@@ -473,8 +540,16 @@ mod tests {
         let before = ctx("Chrome", Some("New Tab"));
         let after = ctx("Chrome", Some("Google Search"));
 
-        assert!(debouncer.observe(before.clone(), String::new(), 900).is_none());
-        assert!(debouncer.observe(before.clone(), "search query".to_string(), 1000).is_none());
+        assert!(
+            debouncer
+                .observe(before.clone(), String::new(), 900)
+                .is_none()
+        );
+        assert!(
+            debouncer
+                .observe(before.clone(), "search query".to_string(), 1000)
+                .is_none()
+        );
 
         let flushed = debouncer.observe(after, String::new(), 1150);
         assert_eq!(

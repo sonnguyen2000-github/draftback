@@ -188,11 +188,7 @@ impl DaemonEngine {
             }
             IpcRequest::ListDrafts { query, mode, limit } => {
                 let requested = DecodeMode::parse(&mode);
-                let default_pref = self
-                    .fallback_decoder
-                    .lock()
-                    .map(|g| *g)
-                    .unwrap_or_default();
+                let default_pref = self.fallback_decoder.lock().map(|g| *g).unwrap_or_default();
                 let guard = match self.store.lock() {
                     Ok(g) => g,
                     Err(_) => return IpcResponse::err("store lock poisoned"),
@@ -312,7 +308,11 @@ impl DaemonEngine {
                 IpcResponse::ok_empty()
             }
             IpcRequest::GetOnboarding => {
-                let ob = self.onboarding.lock().map(|g| g.clone()).unwrap_or_default();
+                let ob = self
+                    .onboarding
+                    .lock()
+                    .map(|g| g.clone())
+                    .unwrap_or_default();
                 IpcResponse::ok(&OnboardingStateDto {
                     completed: ob.completed,
                     step: ob.step,
@@ -472,7 +472,9 @@ fn spawn_capture_worker(
                 }
 
                 if let Some(tap) = tap_handle.as_ref() {
-                    tap.set_ignore_option_shortcuts(ignore_option_shortcuts.load(Ordering::Relaxed));
+                    tap.set_ignore_option_shortcuts(
+                        ignore_option_shortcuts.load(Ordering::Relaxed),
+                    );
                 }
 
                 let now_ms = current_timestamp_ms();
@@ -483,7 +485,9 @@ fn spawn_capture_worker(
                 }
 
                 match capture.poll_once(&privacy, self_pid) {
-                    Ok(CaptureStep::Snapshot(CaptureEvent::TextSnapshot { context, text, .. })) => {
+                    Ok(CaptureStep::Snapshot(CaptureEvent::TextSnapshot {
+                        context, text, ..
+                    })) => {
                         if let Some(flushed) = keystroke_buffer.flush_now(now_ms) {
                             persist_fallback(
                                 &store_arc,
@@ -500,7 +504,8 @@ fn spawn_capture_worker(
                             }
                             let keys: Vec<KeyInput> = events.into_iter().map(|e| e.key).collect();
                             if !keys.is_empty()
-                                && let Some(ev) = rescue_fast_submit_keys(context.clone(), &keys, now_ms)
+                                && let Some(ev) =
+                                    rescue_fast_submit_keys(context.clone(), &keys, now_ms)
                             {
                                 persist_fallback(
                                     &store_arc,
@@ -722,7 +727,11 @@ fn record_to_dto(
         } else {
             requested_mode
         };
-        decode_fallback(&row.raw_text, effective_mode, row.input_source_id.as_deref())
+        decode_fallback(
+            &row.raw_text,
+            effective_mode,
+            row.input_source_id.as_deref(),
+        )
     } else {
         row.decoded_text
     };

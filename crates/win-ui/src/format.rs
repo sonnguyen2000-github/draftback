@@ -98,7 +98,10 @@ mod tests {
     #[test]
     fn groups_today_yesterday_and_older_dates() {
         let now = 1_797_552_000_000; // exact day boundary
-        assert_eq!(group_label_for_timestamp(now + 5_000, now + 10_000), "Today");
+        assert_eq!(
+            group_label_for_timestamp(now + 5_000, now + 10_000),
+            "Today"
+        );
         assert_eq!(
             group_label_for_timestamp(now - MS_PER_DAY + 1_000, now + 10_000),
             "Yesterday"

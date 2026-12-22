@@ -135,8 +135,16 @@ pub fn system_prefers_dark() -> bool {
             .chain(std::iter::once(0))
             .collect();
         let mut hkey = HKEY::default();
-        if unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, PCWSTR(subkey.as_ptr()), 0, KEY_READ, &mut hkey) }
-            .is_err()
+        if unsafe {
+            RegOpenKeyExW(
+                HKEY_CURRENT_USER,
+                PCWSTR(subkey.as_ptr()),
+                0,
+                KEY_READ,
+                &mut hkey,
+            )
+        }
+        .is_err()
         {
             return false;
         }

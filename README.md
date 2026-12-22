@@ -86,6 +86,23 @@ Download the latest installer (`Draftback-vX.Y.Z-windows-<arch>-setup.exe`) or p
 
 ---
 
+## Linux (Ubuntu/Debian — amd64 & arm64)
+
+Linux packages target Ubuntu 22.04/24.04 and Debian 12/13. Linux release assets are not published yet; for now, build `draftback_<version>-1_<arch>.deb` locally using the instructions below. Published packages will be available from [GitHub Releases](https://github.com/sonnguyen2000-github/draftback/releases/latest):
+
+```sh
+sudo apt install ./draftback_*.deb
+draftback setup
+```
+
+`draftback setup` checks GNOME AT-SPI accessibility, Secret Service availability, and evdev permissions, enables the `draftback-daemon` systemd user service, and can optionally configure tray autostart. The `65-draftback-input.rules` udev rule grants the logged-in user access with `uaccess`; Draftback does **not** add users to the `input` group. Draft data is stored in `~/.local/share/draftback`; the IPC socket is `$XDG_RUNTIME_DIR/draftback/ipc.sock`.
+
+The Linux UI has a separate three-step onboarding screen, then Drafts / Settings / About tabs; temporary feedback uses auto-hiding toasts, and Settings includes a confirmed **Uninstall Draftback** action. If Secret Service fails, the daemon keeps drafts in a process-local RAM store and warns that they will be lost when it exits; the UI Drafts view uses daemon IPC, while `draftback history` still reads the encrypted DB directly and can fail on the keychain error.
+
+The initial Linux distribution is a `.deb`; an APT repository is planned for a later phase. Build/install/setup/UI, an AT-SPI capture flow, and global `Ctrl+Shift+D` opening Drafts from the systemd user daemon have been verified on an Ubuntu 26.04 arm64 GNOME Wayland VM. Persistent SQLCipher/keyring storage, password/denylist blocking, actual uninstall, RAM after the latest changes, and Ubuntu 22.04/Debian/amd64 are **not yet verified**; hotkey conflicts with IME/desktop shortcuts and non-GNOME Wayland compositors are also untested. See the [Linux testing runbook](docs/testing.md#linux-ubuntudebian-amd64--arm64) and [implementation notes](docs/linux-plan.md) for details. Build Linux with Rust **1.92 or newer**.
+
+---
+
 ## Support Draftback
 
 Draftback is free and open source. If it saves your unsaved text, consider buying me a coffee ☕
@@ -146,6 +163,24 @@ cargo run -p draftback-cli -- search "meeting"
 # Manually prune expired or over-quota drafts
 cargo run -p draftback-cli -- prune
 ```
+
+### 3. Build for Linux
+
+Linux builds require Rust **1.92 or newer** and these development packages:
+
+```sh
+sudo apt install build-essential pkg-config libgtk-4-dev libadwaita-1-dev libssl-dev libudev-dev
+```
+
+Build the Linux crates directly or use the release script to produce `.deb` packages:
+
+```sh
+cargo build --release -p draftback-platform-linux -p draftback-linux-daemon \
+  -p draftback-cli -p draftback-linux-tray -p draftback-linux-ui
+./scripts/build-linux-release.sh 0.1.0
+```
+
+The legacy Tauri prototype in `crates/app` is not used for Linux; it requires GTK3/WebKit dependencies.
 
 ---
 
@@ -223,7 +258,11 @@ cargo test --workspace
 - [x] Stable-signed auto-update (manual CTA + opt-in background auto-install with progress & cleanup)
 - [x] PayPal + VietQR donation support (About sheet + README + GitHub FUNDING.yml)
 - [x] Windows backend (`IUIAutomation` + `WH_KEYBOARD_LL`, 2-process Pure Rust daemon + `iced` UI, NSIS installer)
-- [ ] Linux backend (`AT-SPI2` / `evdev`)
+- [x] Linux backend and initial `.deb` packaging (Ubuntu 26.04 arm64 VM verified; supported distro/architecture matrix and desktop runtime checklist remain in progress).
+
+### Linux
+
+The Linux implementation uses a separate daemon, StatusNotifierItem tray, and native GTK4/libadwaita UI, with capture through evdev and AT-SPI2. Compilation and unit tests have been cross-checked on an Ubuntu arm64 VM; full interactive desktop testing and `.deb` install/upgrade verification are still pending. See the [implementation plan](docs/linux-plan.md) and [testing runbook](docs/testing.md#linux-ubuntudebian-amd64--arm64).
 
 ---
 

@@ -248,7 +248,10 @@ impl PlatformCapture for MacOsCapture {
         }
     }
 
-    fn capture_snapshot(&self, privacy: &PrivacyConfig) -> Result<Option<CaptureEvent>, CaptureError> {
+    fn capture_snapshot(
+        &self,
+        privacy: &PrivacyConfig,
+    ) -> Result<Option<CaptureEvent>, CaptureError> {
         if !ax_is_process_trusted() {
             return Err(CaptureError::PermissionDenied);
         }
@@ -377,7 +380,10 @@ pub fn is_self_app(pid: i32, self_pid: i32, bundle_id: Option<&str>, app_name: &
     if pid == self_pid {
         return true;
     }
-    if matches!(bundle_id, Some("com.draftback.app") | Some("com.draftback.ui")) {
+    if matches!(
+        bundle_id,
+        Some("com.draftback.app") | Some("com.draftback.ui")
+    ) {
         return true;
     }
     app_name.eq_ignore_ascii_case("Draftback") || app_name.eq_ignore_ascii_case("DraftbackUI")
@@ -515,7 +521,10 @@ mod tests {
     #[test]
     fn detects_secure_text_field_in_role_or_subrole() {
         assert!(is_secure_role(Some("AXSecureTextField"), None));
-        assert!(is_secure_role(Some("AXTextField"), Some("AXSecureTextField")));
+        assert!(is_secure_role(
+            Some("AXTextField"),
+            Some("AXSecureTextField")
+        ));
         assert!(!is_secure_role(Some("AXTextField"), Some("AXSearchField")));
         assert!(!is_secure_role(None, None));
     }
@@ -524,7 +533,9 @@ mod tests {
     fn detects_chromium_and_electron_bundle_ids() {
         assert!(needs_manual_accessibility(Some("com.google.Chrome")));
         assert!(needs_manual_accessibility(Some("com.microsoft.VSCode")));
-        assert!(needs_manual_accessibility(Some("com.example.MyApp.Electron")));
+        assert!(needs_manual_accessibility(Some(
+            "com.example.MyApp.Electron"
+        )));
         assert!(!needs_manual_accessibility(Some("com.apple.Notes")));
         assert!(!needs_manual_accessibility(None));
     }
@@ -542,8 +553,18 @@ mod tests {
     #[test]
     fn excludes_draftback_and_ui_helper() {
         assert!(is_self_app(100, 100, None, "anything"));
-        assert!(is_self_app(200, 100, Some("com.draftback.app"), "Draftback"));
-        assert!(is_self_app(200, 100, Some("com.draftback.ui"), "DraftbackUI"));
+        assert!(is_self_app(
+            200,
+            100,
+            Some("com.draftback.app"),
+            "Draftback"
+        ));
+        assert!(is_self_app(
+            200,
+            100,
+            Some("com.draftback.ui"),
+            "DraftbackUI"
+        ));
         assert!(is_self_app(200, 100, None, "DraftbackUI"));
         assert!(is_self_app(200, 100, None, "Draftback"));
         assert!(!is_self_app(200, 100, Some("com.apple.Notes"), "Notes"));

@@ -11,7 +11,8 @@ use draftback_win_ipc::UpdateInfoDto;
 use sha2::{Digest, Sha256};
 
 #[cfg(target_os = "windows")]
-const RELEASES_LATEST_URL: &str = "https://github.com/sonnguyen2000-github/draftback/releases/latest";
+const RELEASES_LATEST_URL: &str =
+    "https://github.com/sonnguyen2000-github/draftback/releases/latest";
 #[cfg(target_os = "windows")]
 const RELEASES_DOWNLOAD_BASE: &str =
     "https://github.com/sonnguyen2000-github/draftback/releases/download";
@@ -137,12 +138,14 @@ impl UpdateChecker {
         let this = self.clone();
         std::thread::Builder::new()
             .name("draftback-win-updater".to_string())
-            .spawn(move || loop {
-                this.check_now_sync();
-                if auto_update_enabled() && this.snapshot().update_available {
-                    this.install_now_sync();
+            .spawn(move || {
+                loop {
+                    this.check_now_sync();
+                    if auto_update_enabled() && this.snapshot().update_available {
+                        this.install_now_sync();
+                    }
+                    std::thread::sleep(Duration::from_secs(CHECK_INTERVAL_SECS));
                 }
-                std::thread::sleep(Duration::from_secs(CHECK_INTERVAL_SECS));
             })
             .ok();
     }
@@ -291,7 +294,8 @@ impl UpdateChecker {
             if let Ok(mut g) = self.state.lock() {
                 g.is_installing = false;
                 g.install_stage = None;
-                g.install_error = Some("failed to download Windows installer or .sha256".to_string());
+                g.install_error =
+                    Some("failed to download Windows installer or .sha256".to_string());
             }
             return;
         }
@@ -363,11 +367,15 @@ mod tests {
     #[test]
     fn parses_release_tag_from_github_redirect_url() {
         assert_eq!(
-            parse_release_tag_from_url("https://github.com/sonnguyen2000-github/draftback/releases/tag/v0.1.3"),
+            parse_release_tag_from_url(
+                "https://github.com/sonnguyen2000-github/draftback/releases/tag/v0.1.3"
+            ),
             Some("0.1.3".to_string())
         );
         assert_eq!(
-            parse_release_tag_from_url("https://github.com/sonnguyen2000-github/draftback/releases/latest"),
+            parse_release_tag_from_url(
+                "https://github.com/sonnguyen2000-github/draftback/releases/latest"
+            ),
             None
         );
     }

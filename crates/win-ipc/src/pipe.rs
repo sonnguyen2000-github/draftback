@@ -180,12 +180,8 @@ impl Drop for IpcServer {
     }
 }
 
-fn accept_loop<F>(
-    pipe_name: &str,
-    user_sid: Option<&str>,
-    stop_flag: &AtomicBool,
-    handler: &Arc<F>,
-) where
+fn accept_loop<F>(pipe_name: &str, user_sid: Option<&str>, stop_flag: &AtomicBool, handler: &Arc<F>)
+where
     F: Fn(IpcRequest) -> IpcResponse + Send + Sync + 'static,
 {
     let wide_name = to_wide_null(pipe_name);
@@ -218,7 +214,11 @@ fn accept_loop<F>(
         lpSecurityDescriptor: sd.0,
         bInheritHandle: false.into(),
     };
-    let sa_ptr = if sd.0.is_null() { None } else { Some(&raw const sa) };
+    let sa_ptr = if sd.0.is_null() {
+        None
+    } else {
+        Some(&raw const sa)
+    };
 
     while !stop_flag.load(Ordering::Acquire) {
         let pipe = unsafe {

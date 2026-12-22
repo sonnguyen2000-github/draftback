@@ -1,6 +1,6 @@
 //! NDJSON IPC protocol and Windows Named Pipe transport between `draftback-daemon` and `draftback-ui`.
 
-pub mod protocol;
+pub use draftback_desktop_ipc::protocol;
 
 #[cfg(target_os = "windows")]
 pub mod pipe;

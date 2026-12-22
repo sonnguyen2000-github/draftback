@@ -127,13 +127,7 @@ impl CfString {
     pub fn from_str(s: &str) -> Option<Self> {
         let len = CFIndex::try_from(s.len()).ok()?;
         let ptr = unsafe {
-            CFStringCreateWithBytes(
-                ptr::null(),
-                s.as_ptr(),
-                len,
-                K_CF_STRING_ENCODING_UTF8,
-                0,
-            )
+            CFStringCreateWithBytes(ptr::null(), s.as_ptr(), len, K_CF_STRING_ENCODING_UTF8, 0)
         };
         unsafe { CfType::from_retained(ptr) }.map(Self)
     }
@@ -203,7 +197,8 @@ impl AxElement {
     pub fn copy_attribute(&self, attr: &str) -> Result<CfType, AXError> {
         let attr_cf = CfString::from_str(attr).ok_or(-1)?;
         let mut out: CFTypeRef = ptr::null();
-        let err = unsafe { AXUIElementCopyAttributeValue(self.0.as_ptr(), attr_cf.as_ptr(), &mut out) };
+        let err =
+            unsafe { AXUIElementCopyAttributeValue(self.0.as_ptr(), attr_cf.as_ptr(), &mut out) };
         if err != K_AX_ERROR_SUCCESS {
             return Err(err);
         }
@@ -234,7 +229,8 @@ impl AxElement {
                 kCFBooleanFalse
             }
         };
-        let err = unsafe { AXUIElementSetAttributeValue(self.0.as_ptr(), attr_cf.as_ptr(), bool_ref) };
+        let err =
+            unsafe { AXUIElementSetAttributeValue(self.0.as_ptr(), attr_cf.as_ptr(), bool_ref) };
         if err == K_AX_ERROR_SUCCESS {
             Ok(())
         } else {
@@ -290,7 +286,12 @@ fn cf_number_to_i32(cf: CFTypeRef) -> Option<i32> {
             return None;
         }
         let mut out: i32 = 0;
-        if CFNumberGetValue(cf, K_CF_NUMBER_SINT32_TYPE, &mut out as *mut i32 as *mut c_void) != 0 {
+        if CFNumberGetValue(
+            cf,
+            K_CF_NUMBER_SINT32_TYPE,
+            &mut out as *mut i32 as *mut c_void,
+        ) != 0
+        {
             Some(out)
         } else {
             None
@@ -322,7 +323,8 @@ fn cf_number_to_f64(cf: CFTypeRef) -> Option<f64> {
 
 /// Returns the PID of the frontmost on-screen normal window (layer 0) via CoreGraphics.
 pub fn frontmost_pid_from_window_list() -> Option<i32> {
-    let options = K_CG_WINDOW_LIST_OPTION_ON_SCREEN_ONLY | K_CG_WINDOW_LIST_EXCLUDE_DESKTOP_ELEMENTS;
+    let options =
+        K_CG_WINDOW_LIST_OPTION_ON_SCREEN_ONLY | K_CG_WINDOW_LIST_EXCLUDE_DESKTOP_ELEMENTS;
     let raw_list = unsafe { CGWindowListCopyWindowInfo(options, K_CG_NULL_WINDOW_ID) };
     let list = unsafe { CfType::from_retained(raw_list) }?;
 

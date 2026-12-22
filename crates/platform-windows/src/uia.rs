@@ -38,7 +38,9 @@ where
             unsafe {
                 // Ignore RPC_E_CHANGED_MODE if the thread already initialized COM in another mode.
                 let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-                if let Ok(uia) = CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER) {
+                if let Ok(uia) =
+                    CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER)
+                {
                     *slot = Some(uia);
                 }
             }
@@ -89,7 +91,9 @@ fn read_element(el: &IUIAutomationElement) -> UiaReadResult {
     }
 
     let is_text_control = control_type_id.is_some_and(|id| {
-        id == UIA_EditControlTypeId || id == UIA_DocumentControlTypeId || id == UIA_ComboBoxControlTypeId
+        id == UIA_EditControlTypeId
+            || id == UIA_DocumentControlTypeId
+            || id == UIA_ComboBoxControlTypeId
     });
 
     let mut value_settable = false;
@@ -115,7 +119,8 @@ fn read_element(el: &IUIAutomationElement) -> UiaReadResult {
         && let Ok(pattern_unk) = unsafe { el.GetCurrentPattern(UIA_TextPatternId) }
         && let Ok(text_pattern) = pattern_unk.cast::<IUIAutomationTextPattern>()
         && let Ok(range) = unsafe { text_pattern.DocumentRange() }
-        && let Ok(bstr) = unsafe { range.GetText(i32::try_from(DEFAULT_MAX_SNAPSHOT_BYTES).unwrap_or(65536)) }
+        && let Ok(bstr) =
+            unsafe { range.GetText(i32::try_from(DEFAULT_MAX_SNAPSHOT_BYTES).unwrap_or(65536)) }
     {
         value_settable = true;
         text = Some(bstr.to_string());
