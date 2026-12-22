@@ -51,7 +51,7 @@ flowchart LR
     AX --> Privacy{"PrivacyConfig<br/>Denylist + AXSecureTextField"}
     Tap --> Privacy
     Privacy -->|"Allowed"| Debounce["600ms Debounce / App Switch"]
-    Debounce -->|"Decode Telex / VNI / Raw"| Store[("SQLCipher + FTS5<br/>Key in OS Keychain")]
+    Debounce -->|"Decode Telex / VNI / Raw"| Store[("SQLCipher + FTS5<br/>OS key store / Linux vault.key fallback")]
     Store --> UI["Native SwiftUI Quick Search<br/>(Cmd+Shift+D) & CLI"]
 ```
 
@@ -88,7 +88,7 @@ Download the latest installer (`Draftback-vX.Y.Z-windows-<arch>-setup.exe`) or p
 
 ## Linux (Ubuntu/Debian — amd64 & arm64)
 
-Linux packages target Ubuntu 22.04/24.04 and Debian 12/13. Linux release assets are not published yet; for now, build `draftback_<version>-1_<arch>.deb` locally using the instructions below. Published packages will be available from [GitHub Releases](https://github.com/sonnguyen2000-github/draftback/releases/latest):
+Linux packages target Ubuntu 22.04/24.04 and Debian 12/13. The release workflow attaches the Linux `.deb` packages and combined `SHA256SUMS` to the shared version release; rerunning for an existing tag replaces assets without changing the release title/body. Until assets are published, build `draftback_<version>-1_<arch>.deb` locally using the instructions below. Packages are distributed through [GitHub Releases](https://github.com/sonnguyen2000-github/draftback/releases/latest):
 
 ```sh
 sudo apt install ./draftback_*.deb
@@ -97,9 +97,9 @@ draftback setup
 
 `draftback setup` checks GNOME AT-SPI accessibility, Secret Service availability, and evdev permissions, enables the `draftback-daemon` systemd user service, and can optionally configure tray autostart. The `65-draftback-input.rules` udev rule grants the logged-in user access with `uaccess`; Draftback does **not** add users to the `input` group. Draft data is stored in `~/.local/share/draftback`; the IPC socket is `$XDG_RUNTIME_DIR/draftback/ipc.sock`.
 
-The Linux UI has a separate three-step onboarding screen, then Drafts / Settings / About tabs; temporary feedback uses auto-hiding toasts, and Settings includes a confirmed **Uninstall Draftback** action. If Secret Service fails, the daemon keeps drafts in a process-local RAM store and warns that they will be lost when it exits; the UI Drafts view uses daemon IPC, while `draftback history` still reads the encrypted DB directly and can fail on the keychain error.
+The installed desktop entry and icon make Draftback available in GNOME Applications and Super search (Ubuntu's Utilities folder is a fixed app list, so third-party apps appear at the Applications root/search). The Linux UI has a separate three-step onboarding screen, then Drafts / Settings / About tabs; temporary feedback uses auto-hiding toasts, and Settings includes a confirmed **Uninstall Draftback** action. The daemon initializes its store at startup, before onboarding, so capture can start immediately. Linux uses SQLCipher for `drafts.db`: it reuses an existing `vault.key`; if none exists, it tries Secret Service/keyring, then falls back to a local `vault.key` (64 hex characters, mode `0600`) in the data directory (mode `0700`). This allows persistent encrypted drafts without a keyring, but the same logged-in user can read both the key and database; this fallback is not equivalent to Secret Service protection. A RAM-only fallback remains for cases where the file-backed store also cannot open. While the daemon is running, `draftback history`, `search` and `prune` use daemon IPC; when it is stopped, they fall back to opening the store directly. `history [N]`, `search <query> [--limit N]`, and `--telex`/`--vni`/`--raw` are supported.
 
-The initial Linux distribution is a `.deb`; an APT repository is planned for a later phase. Build/install/setup/UI, an AT-SPI capture flow, and global `Ctrl+Shift+D` opening Drafts from the systemd user daemon have been verified on an Ubuntu 26.04 arm64 GNOME Wayland VM. Persistent SQLCipher/keyring storage, password/denylist blocking, actual uninstall, RAM after the latest changes, and Ubuntu 22.04/Debian/amd64 are **not yet verified**; hotkey conflicts with IME/desktop shortcuts and non-GNOME Wayland compositors are also untested. See the [Linux testing runbook](docs/testing.md#linux-ubuntudebian-amd64--arm64) and [implementation notes](docs/linux-plan.md) for details. Build Linux with Rust **1.92 or newer**.
+The initial Linux distribution is a `.deb`; an APT repository is planned for a later phase. Build/install/upgrade/setup/UI, app-grid visibility, AT-SPI capture, CLI history/search/prune, global `Ctrl+Shift+D`, and persistent SQLCipher storage via `vault.key` fallback have been verified on an Ubuntu 26.04 arm64 GNOME Wayland VM. The VM's Secret Service API failed, so use of a real unlocked keyring is **not yet verified**; with the local fallback, status has no Vault-unavailable warning and drafts survive daemon restart. Password/denylist blocking, actual uninstall, RAM after the latest changes, and Ubuntu 22.04/Debian/amd64 are **not yet verified**. Hotkey conflicts with IME/desktop shortcuts and non-GNOME Wayland compositors are also untested. See the [Linux testing runbook](docs/testing.md#linux-ubuntudebian-amd64--arm64) and [implementation notes](docs/linux-plan.md) for details. Build Linux with Rust **1.92 or newer**.
 
 ---
 
@@ -191,7 +191,7 @@ The legacy Tauri prototype in `crates/app` is not used for Linux; it requires GT
 - **Stable-signed updates**: Release builds are signed with a stable Apple Development identity so macOS Keychain ACL and Accessibility / Input Monitoring permissions persist across updates.
 - **Secure Fields Skipped**: `AXSecureTextField` (password inputs) are checked and skipped **before** reading `AXValue` or buffering keystrokes.
 - **Bundle-ID Denylist**: Password managers (`1Password`, `Bitwarden`, `Keychain Access`) are blocked by default.
-- **Encrypted at Rest**: All drafts are encrypted on disk with SQLCipher (`AES-256`) using a randomly generated key stored in your OS Keychain (`com.draftback.daemon`).
+- **Encrypted at Rest**: Drafts use SQLCipher (`AES-256`). Keys use the platform credential store where available; Linux can fall back to `~/.local/share/draftback/vault.key` (mode `0600` in a mode-`0700` directory), which is readable by the logged-in user and is not equivalent to a keyring.
 - **Donations are opt-in**: PayPal/VietQR links in About and README open only when you click them; the app makes no request to PayPal or banking servers.
 
 ---
@@ -201,7 +201,7 @@ The legacy Tauri prototype in `crates/app` is not used for Linux; it requires GT
 Draftback is an **offline-first, zero-telemetry** desktop application:
 
 - **No data collection or transmission**: Draftback does not collect, store remotely, or transmit any user text, keystrokes, window titles, analytics, crash reports, or personal information.
-- **100% local encrypted storage**: All captured drafts remain on your device in an AES-256 SQLCipher database (`drafts.db`), encrypted with a randomly generated key stored in your OS credential store (macOS Keychain or Windows Credential Manager).
+- **100% local encrypted storage**: Captured drafts remain on the device in an AES-256 SQLCipher database (`drafts.db`). Keys use macOS Keychain or Windows Credential Manager; Linux tries Secret Service/keyring and can fall back to `~/.local/share/draftback/vault.key` (mode `0600` in a mode-`0700` directory). The Linux file fallback is readable by the logged-in user and is not equivalent to Secret Service protection.
 - **Strict input filtering**: Password fields (`AXSecureTextField` on macOS, `UIA IsPassword` on Windows) and password managers (`1Password`, `Bitwarden`, `KeePass`, `KeePassXC`, `Keychain Access`, `CredentialUIBroker`) are skipped before reading text or buffering keystrokes.
 - **Optional update check**: The only outbound network request is checking `https://github.com/sonnguyen2000-github/draftback/releases/latest` for newer versions.
 

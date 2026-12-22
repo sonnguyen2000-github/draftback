@@ -31,9 +31,22 @@ fn main() -> ExitCode {
         .map(String::as_str);
 
     match cmd {
-        Some("history") => run_history(&args, decode_mode),
-        Some("search") => run_search(&args, decode_mode),
-        Some("prune") => run_prune(),
+        Some("history" | "search" | "prune") => {
+            #[cfg(target_os = "linux")]
+            {
+                if let Some(result) =
+                    linux::run_history_search_prune(cmd.unwrap_or_default(), &args)
+                {
+                    return result;
+                }
+            }
+            match cmd {
+                Some("history") => run_history(&args, decode_mode),
+                Some("search") => run_search(&args, decode_mode),
+                Some("prune") => run_prune(),
+                _ => unreachable!("history/search/prune dispatch must have a command"),
+            }
+        }
         _ => {
             #[cfg(target_os = "linux")]
             {

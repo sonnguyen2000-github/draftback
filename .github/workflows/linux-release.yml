@@ -95,14 +95,23 @@ jobs:
           (cd release-assets && sha256sum --check SHA256SUMS)
 
       - name: Publish release assets
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v${{ inputs.version }}
-          target_commitish: ${{ github.sha }}
-          name: Draftback v${{ inputs.version }} (Linux)
-          generate_release_notes: true
-          overwrite_files: true
-          files: |
-            release-assets/draftback_${{ inputs.version }}-1_amd64.deb
-            release-assets/draftback_${{ inputs.version }}-1_arm64.deb
-            release-assets/SHA256SUMS
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          if gh release view "v${VERSION}" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release v${VERSION} exists; uploading Linux assets without changing release metadata."
+          else
+            gh release create "v${VERSION}" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "Draftback v${VERSION}" \
+              --generate-notes \
+              --target "$GITHUB_SHA"
+          fi
+
+          gh release upload "v${VERSION}" \
+            --repo "$GITHUB_REPOSITORY" \
+            --clobber \
+            "release-assets/draftback_${VERSION}-1_amd64.deb" \
+            "release-assets/draftback_${VERSION}-1_arm64.deb" \
+            "release-assets/SHA256SUMS"

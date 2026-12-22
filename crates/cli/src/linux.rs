@@ -11,7 +11,7 @@ use draftback_core::{
     CaptureEvent, DEFAULT_MAX_SNAPSHOT_BYTES, DecodeMode, DraftDebouncer, DraftStore,
     KeystrokeBuffer, NewDraft, PlatformCapture, PrivacyConfig, RetentionConfig, decode_vietnamese,
 };
-use draftback_desktop_ipc::protocol::{DaemonStatusDto, IpcRequest};
+use draftback_desktop_ipc::protocol::{DaemonStatusDto, DraftItemDto, IpcRequest};
 use draftback_desktop_ipc::unix::{UnixIpcClient, default_socket_path};
 use draftback_platform_linux::{CaptureStep, KeystrokeEvent, LinuxCapture};
 
@@ -89,6 +89,160 @@ fn daemon_status() -> Result<DaemonStatusDto, String> {
         .data
         .ok_or_else(|| "daemon returned no status payload".to_string())?;
     serde_json::from_value(data).map_err(|error| format!("invalid daemon status payload: {error}"))
+}
+
+pub(crate) fn run_history_search_prune(command: &str, args: &[String]) -> Option<ExitCode> {
+    let request = match command {
+        "history" => IpcRequest::ListDrafts {
+            query: String::new(),
+            mode: list_decode_mode(args),
+            limit: args
+                .iter()
+                .filter(|arg| !arg.starts_with('-'))
+                .nth(1)
+                .and_then(|value| value.parse::<usize>().ok())
+                .unwrap_or(20),
+        },
+        "search" => {
+            let (query, limit) = search_query_and_limit(args);
+            if query.trim().is_empty() {
+                eprintln!("usage: draftback search <query...> [--limit N] [--telex|--vni|--raw]");
+                return Some(ExitCode::from(2));
+            }
+            IpcRequest::ListDrafts {
+                query,
+                mode: list_decode_mode(args),
+                limit,
+            }
+        }
+        "prune" => IpcRequest::PruneNow,
+        _ => return None,
+    };
+
+    let socket_path = default_socket_path().ok()?;
+    let response = UnixIpcClient::new(socket_path).request(&request).ok()?;
+    if !response.ok {
+        let error = response
+            .error
+            .unwrap_or_else(|| "daemon rejected request".to_string());
+        match command {
+            "history" => eprintln!("error reading history: {error}"),
+            "search" => eprintln!("error searching drafts: {error}"),
+            "prune" => eprintln!("error pruning drafts: {error}"),
+            _ => unreachable!("request command was checked above"),
+        }
+        return Some(ExitCode::from(1));
+    }
+
+    match command {
+        "history" | "search" => {
+            let empty_message = if command == "history" {
+                "no drafts saved yet"
+            } else {
+                "no matching drafts found"
+            };
+            let Some(data) = response.data else {
+                eprintln!("error: daemon returned no draft list");
+                return Some(ExitCode::from(1));
+            };
+            match serde_json::from_value::<Vec<DraftItemDto>>(data) {
+                Ok(drafts) if drafts.is_empty() => println!("{empty_message}"),
+                Ok(drafts) => {
+                    for draft in drafts {
+                        println!("{}", format_draft_item(&draft));
+                    }
+                }
+                Err(error) => {
+                    eprintln!("error: invalid daemon draft list: {error}");
+                    return Some(ExitCode::from(1));
+                }
+            }
+        }
+        "prune" => {
+            let Some(data) = response.data else {
+                eprintln!("error: daemon returned no prune statistics");
+                return Some(ExitCode::from(1));
+            };
+            match prune_counts(&data) {
+                Ok((expired, over_quota)) => {
+                    println!("{}", format_prune_stats(expired, over_quota));
+                }
+                Err(error) => {
+                    eprintln!("error: invalid daemon prune statistics: {error}");
+                    return Some(ExitCode::from(1));
+                }
+            }
+        }
+        _ => unreachable!("request command was checked above"),
+    }
+    Some(ExitCode::SUCCESS)
+}
+
+fn list_decode_mode(args: &[String]) -> String {
+    if args.iter().any(|arg| arg == "--raw") {
+        "raw".to_string()
+    } else if args.iter().any(|arg| arg == "--vni") {
+        "vni".to_string()
+    } else if args.iter().any(|arg| arg == "--telex") {
+        "telex".to_string()
+    } else {
+        "auto".to_string()
+    }
+}
+
+fn search_query_and_limit(args: &[String]) -> (String, usize) {
+    let mut limit = 20usize;
+    let mut terms = Vec::new();
+    let mut iter = args.iter().peekable();
+    let mut skipped_cmd = false;
+
+    while let Some(arg) = iter.next() {
+        if arg == "--limit" {
+            if let Some(val) = iter.next()
+                && let Ok(parsed) = val.parse::<usize>()
+            {
+                limit = parsed;
+            }
+            continue;
+        }
+        if arg.starts_with('-') {
+            continue;
+        }
+        if !skipped_cmd {
+            skipped_cmd = true;
+            continue;
+        }
+        terms.push(arg.as_str());
+    }
+
+    (terms.join(" "), limit)
+}
+
+fn format_draft_item(draft: &DraftItemDto) -> String {
+    format!(
+        "#{} [{}] [{}] {} ({}) | window={:?} | text={:?}",
+        draft.id,
+        draft.updated_at_ms,
+        draft.source,
+        draft.app_name,
+        draft.bundle_id.as_deref().unwrap_or("-"),
+        draft.window_title.as_deref().unwrap_or("-"),
+        draft.text
+    )
+}
+
+fn prune_counts(data: &serde_json::Value) -> Result<(usize, usize), String> {
+    let count = |field: &str| {
+        data.get(field)
+            .and_then(serde_json::Value::as_u64)
+            .and_then(|count| usize::try_from(count).ok())
+            .ok_or_else(|| format!("missing or invalid {field}"))
+    };
+    Ok((count("expired_deleted")?, count("cap_deleted")?))
+}
+
+fn format_prune_stats(expired: usize, over_quota: usize) -> String {
+    format!("pruned drafts: expired={expired}, over_quota={over_quota}")
 }
 
 fn print_capture_diagnostics(context: &str) {
@@ -694,4 +848,60 @@ fn env_state(name: &str) -> &'static str {
 
 fn report(mark: CheckMark, label: &str, detail: &str) {
     println!("{}", render_checklist_item(mark, label, detail));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn list_decode_mode_defaults_to_auto_and_honors_explicit_flags() {
+        assert_eq!(list_decode_mode(&[]), "auto");
+        assert_eq!(list_decode_mode(&["--telex".to_string()]), "telex");
+        assert_eq!(list_decode_mode(&["--vni".to_string()]), "vni");
+        assert_eq!(list_decode_mode(&["--raw".to_string()]), "raw");
+        assert_eq!(
+            list_decode_mode(&["--telex".to_string(), "--raw".to_string()]),
+            "raw"
+        );
+    }
+
+    #[test]
+    fn draft_item_format_matches_history_output() {
+        let draft = DraftItemDto {
+            id: 7,
+            app_name: "Editor".to_string(),
+            bundle_id: Some("org.example.Editor".to_string()),
+            window_title: Some("Draft".to_string()),
+            source: "ax".to_string(),
+            text: "hello".to_string(),
+            raw_text: "hello".to_string(),
+            input_source_id: None,
+            updated_at_ms: 20,
+        };
+        assert_eq!(
+            format_draft_item(&draft),
+            "#7 [20] [ax] Editor (org.example.Editor) | window=\"Draft\" | text=\"hello\""
+        );
+    }
+
+    #[test]
+    fn prune_stats_parse_and_format_like_local_prune() {
+        let data = serde_json::json!({"expired_deleted": 2, "cap_deleted": 3});
+        let counts = prune_counts(&data).expect("parse prune statistics");
+        assert_eq!(counts, (2, 3));
+        assert_eq!(
+            format_prune_stats(counts.0, counts.1),
+            "pruned drafts: expired=2, over_quota=3"
+        );
+    }
+
+    #[test]
+    fn search_query_and_limit_preserve_existing_argument_behavior() {
+        let args = ["search", "first", "second", "--limit", "8", "--raw"].map(str::to_string);
+        assert_eq!(
+            search_query_and_limit(&args),
+            ("first second".to_string(), 8)
+        );
+    }
 }

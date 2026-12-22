@@ -2,12 +2,18 @@
 
 use std::fmt;
 use std::fs;
+#[cfg(any(target_os = "linux", test))]
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use directories::ProjectDirs;
 use rand::RngCore;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
+#[cfg(all(unix, any(target_os = "linux", test)))]
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+#[cfg(any(target_os = "linux", test))]
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::AppContext;
 
@@ -259,14 +265,33 @@ impl DraftStore {
     /// Opens the default per-user database using a key stored in the OS Keychain.
     pub fn open_default(retention: RetentionConfig) -> Result<Self, StorageError> {
         let path = default_db_path()?;
+        #[cfg(target_os = "linux")]
+        let hex_key = {
+            let data_dir = default_data_dir()?;
+            let file_key_path = data_dir.join("vault.key");
+            if file_key_path.exists() {
+                read_file_key(&file_key_path)?
+            } else {
+                match load_keychain_key(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT) {
+                    Ok(Some(key)) => key,
+                    Ok(None) if path.exists() => return Err(missing_key_preserve_db_error()),
+                    Ok(None) => {
+                        match load_or_create_keychain_key_with_flag(
+                            KEYCHAIN_SERVICE,
+                            KEYCHAIN_ACCOUNT,
+                        ) {
+                            Ok((key, _)) => key,
+                            Err(_) => load_or_create_file_key(&data_dir, &path)?,
+                        }
+                    }
+                    Err(_) => load_or_create_file_key(&data_dir, &path)?,
+                }
+            }
+        };
+        #[cfg(not(target_os = "linux"))]
         let hex_key = match load_keychain_key(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT)? {
             Some(key) => key,
-            None if path.exists() => {
-                return Err(StorageError::Keychain(
-                    "encryption key is missing while the database exists; preserving the database"
-                        .to_string(),
-                ));
-            }
+            None if path.exists() => return Err(missing_key_preserve_db_error()),
             None => load_or_create_keychain_key_with_flag(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT)?.0,
         };
         // A newly generated key cannot decrypt an orphaned DB encrypted by a deleted key.
@@ -710,10 +735,117 @@ fn is_valid_hex_key(key: &str) -> bool {
     key.len() == 64 && key.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
+fn missing_key_preserve_db_error() -> StorageError {
+    StorageError::Keychain(
+        "encryption key is missing while the database exists; preserving the database".to_string(),
+    )
+}
+
 #[cfg(unix)]
 fn set_data_dir_permissions(data_dir: &Path) {
     use std::os::unix::fs::PermissionsExt;
     let _ = fs::set_permissions(data_dir, fs::Permissions::from_mode(0o700));
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn load_or_create_file_key(data_dir: &Path, db_path: &Path) -> Result<String, StorageError> {
+    fs::create_dir_all(data_dir).map_err(|e| StorageError::Io(e.to_string()))?;
+    #[cfg(unix)]
+    fs::set_permissions(data_dir, fs::Permissions::from_mode(0o700))
+        .map_err(|e| StorageError::Io(e.to_string()))?;
+
+    let key_path = data_dir.join("vault.key");
+    match read_file_key(&key_path) {
+        Ok(key) => return Ok(key),
+        Err(StorageError::Io(_)) if !key_path.exists() => {}
+        Err(err) => return Err(err),
+    }
+
+    if db_path.exists() {
+        return Err(missing_key_preserve_db_error());
+    }
+
+    let key = generate_hex_key();
+    if write_new_file_key(&key_path, &key)? {
+        Ok(key)
+    } else {
+        read_file_key(&key_path)
+    }
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn read_file_key(path: &Path) -> Result<String, StorageError> {
+    let key = fs::read_to_string(path).map_err(|e| StorageError::Io(e.to_string()))?;
+    if !is_valid_hex_key(&key) {
+        return Err(StorageError::InvalidKey);
+    }
+    #[cfg(unix)]
+    fs::set_permissions(path, fs::Permissions::from_mode(0o600))
+        .map_err(|e| StorageError::Io(e.to_string()))?;
+    Ok(key)
+}
+
+/// Atomically installs a new key file without replacing a key created by another process.
+/// Returns `false` when another process installed the destination first.
+#[cfg(any(target_os = "linux", test))]
+fn write_new_file_key(path: &Path, key: &str) -> Result<bool, StorageError> {
+    if !is_valid_hex_key(key) {
+        return Err(StorageError::InvalidKey);
+    }
+    let parent = path
+        .parent()
+        .ok_or_else(|| StorageError::Io("key file has no parent directory".to_string()))?;
+    static NEXT_TEMP_ID: AtomicU64 = AtomicU64::new(0);
+
+    let mut temp_path = PathBuf::new();
+    let mut temp_file = None;
+    for _ in 0..100 {
+        let id = NEXT_TEMP_ID.fetch_add(1, Ordering::Relaxed);
+        temp_path = parent.join(format!(".vault.key.{}.{}.tmp", std::process::id(), id));
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        options.mode(0o600);
+        match options.open(&temp_path) {
+            Ok(file) => {
+                temp_file = Some(file);
+                break;
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(err) => return Err(StorageError::Io(err.to_string())),
+        }
+    }
+    let mut temp_file = temp_file
+        .ok_or_else(|| StorageError::Io("could not create a temporary key file".to_string()))?;
+    let result = (|| {
+        temp_file
+            .write_all(key.as_bytes())
+            .map_err(|e| StorageError::Io(e.to_string()))?;
+        temp_file
+            .sync_all()
+            .map_err(|e| StorageError::Io(e.to_string()))?;
+        #[cfg(unix)]
+        fs::set_permissions(&temp_path, fs::Permissions::from_mode(0o600))
+            .map_err(|e| StorageError::Io(e.to_string()))?;
+        drop(temp_file);
+
+        match fs::hard_link(&temp_path, path) {
+            Ok(()) => Ok(true),
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
+            Err(err) => Err(StorageError::Io(err.to_string())),
+        }
+    })();
+    let _ = fs::remove_file(&temp_path);
+    result
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn delete_file_key(data_dir: &Path) -> Result<(), StorageError> {
+    match fs::remove_file(data_dir.join("vault.key")) {
+        Ok(()) => Ok(()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(err) => Err(StorageError::Io(err.to_string())),
+    }
 }
 
 /// Returns the default per-user SQLite database path and ensures its parent directory exists.
@@ -784,12 +916,20 @@ pub fn generate_hex_key() -> String {
 
 /// Deletes the SQLCipher hex key from the OS Keychain / Credential Manager if present.
 pub fn delete_default_keychain_key() -> Result<(), StorageError> {
-    let entry = keyring::Entry::new(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT)
-        .map_err(|e| StorageError::Keychain(e.to_string()))?;
-    match entry.inner.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-        Err(err) => Err(StorageError::Keychain(err.to_string())),
-    }
+    let keychain_result = (|| {
+        let entry = keyring::Entry::new(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT)
+            .map_err(|e| StorageError::Keychain(e.to_string()))?;
+        match entry.inner.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(err) => Err(StorageError::Keychain(err.to_string())),
+        }
+    })();
+    #[cfg(target_os = "linux")]
+    let file_result = default_data_dir().and_then(|data_dir| delete_file_key(&data_dir));
+    keychain_result?;
+    #[cfg(target_os = "linux")]
+    file_result?;
+    Ok(())
 }
 
 /// Loads the SQLCipher hex key from the OS Keychain or creates and stores one if missing.
@@ -833,7 +973,8 @@ mod tests {
 
     use super::{
         DraftStore, FallbackDecoderPreference, NewDraft, PruneStats, RetentionConfig, StorageError,
-        StorageSettings, ThemePreference, generate_hex_key, load_settings, save_settings,
+        StorageSettings, ThemePreference, delete_file_key, generate_hex_key,
+        load_or_create_file_key, load_settings, read_file_key, save_settings,
     };
     use crate::AppContext;
 
@@ -851,6 +992,107 @@ mod tests {
             .map(|d| d.as_nanos())
             .unwrap_or(0);
         std::env::temp_dir().join(format!("draftback_test_{name}_{nanos}.db"))
+    }
+
+    fn temp_data_dir(name: &str) -> PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        std::env::temp_dir().join(format!(
+            "draftback_test_{name}_{}_{}",
+            std::process::id(),
+            nanos
+        ))
+    }
+
+    #[test]
+    fn file_key_is_created_with_private_permissions_and_reused() {
+        let data_dir = temp_data_dir("file_key");
+        let db_path = data_dir.join("drafts.db");
+
+        let key = load_or_create_file_key(&data_dir, &db_path).expect("create file key");
+        assert_eq!(key.len(), 64);
+        assert!(key.bytes().all(|byte| byte.is_ascii_hexdigit()));
+        assert_eq!(
+            read_file_key(&data_dir.join("vault.key")).expect("read file key"),
+            key
+        );
+        assert_eq!(
+            load_or_create_file_key(&data_dir, &db_path).expect("reuse file key"),
+            key
+        );
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                fs::metadata(data_dir.join("vault.key"))
+                    .expect("key metadata")
+                    .permissions()
+                    .mode()
+                    & 0o777,
+                0o600
+            );
+            assert_eq!(
+                fs::metadata(&data_dir)
+                    .expect("data directory metadata")
+                    .permissions()
+                    .mode()
+                    & 0o777,
+                0o700
+            );
+        }
+
+        fs::remove_dir_all(&data_dir).expect("remove temporary data directory");
+    }
+
+    #[test]
+    fn invalid_file_key_is_rejected() {
+        let data_dir = temp_data_dir("invalid_key");
+        fs::create_dir_all(&data_dir).expect("create temporary data directory");
+        let key_path = data_dir.join("vault.key");
+        fs::write(&key_path, "not-a-valid-key").expect("write invalid key");
+
+        assert_eq!(read_file_key(&key_path), Err(StorageError::InvalidKey));
+        assert_eq!(
+            load_or_create_file_key(&data_dir, &data_dir.join("drafts.db")),
+            Err(StorageError::InvalidKey)
+        );
+
+        fs::remove_dir_all(&data_dir).expect("remove temporary data directory");
+    }
+
+    #[test]
+    fn existing_database_without_file_key_is_preserved() {
+        let data_dir = temp_data_dir("preserve_db");
+        fs::create_dir_all(&data_dir).expect("create temporary data directory");
+        let db_path = data_dir.join("drafts.db");
+        fs::write(&db_path, b"existing database").expect("create existing database");
+
+        let result = load_or_create_file_key(&data_dir, &db_path);
+        assert!(matches!(result, Err(StorageError::Keychain(_))));
+        assert!(!data_dir.join("vault.key").exists());
+        assert_eq!(
+            fs::read(&db_path).expect("read existing database"),
+            b"existing database"
+        );
+
+        fs::remove_dir_all(&data_dir).expect("remove temporary data directory");
+    }
+
+    #[test]
+    fn delete_file_key_removes_key_and_ignores_missing_key() {
+        let data_dir = temp_data_dir("delete_key");
+        fs::create_dir_all(&data_dir).expect("create temporary data directory");
+        let key_path = data_dir.join("vault.key");
+        fs::write(&key_path, generate_hex_key()).expect("write file key");
+
+        delete_file_key(&data_dir).expect("delete file key");
+        assert!(!key_path.exists());
+        delete_file_key(&data_dir).expect("ignore missing file key");
+
+        fs::remove_dir_all(&data_dir).expect("remove temporary data directory");
     }
 
     #[test]

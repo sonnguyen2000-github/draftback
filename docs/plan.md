@@ -9,7 +9,7 @@ Local-first (drafts stay 100% on-device), open-source desktop draft-recovery dae
   2. **Fallback (`CGEventTap` + multi-language offline decoder)**: Listen-only `kCGHIDEventTap` (falling back to `kCGSessionEventTap`) captures physical keystrokes, filters out synthetic IME events (`source_pid != 0`) and `Command`/`Control`/`Fn` shortcuts, tracks live macOS keyboard `input_source_id` (`TISCopyCurrentKeyboardInputSource`, including `ABC`, `Telex`/`VNI`/`XKey`/`GoTiengViet`/`VNKey`, `Korean 2-Set`, `Japanese Romaji`), and decodes offline in `Auto` / `Raw` / `Telex` / `Vni` / `Korean2Set` / `JapaneseRomaji` modes.
 - **Privacy & Security**:
   - Skip `AXSecureTextField` (role/subrole) and denylisted bundle IDs (`1Password`, `Bitwarden`, `Keychain Access`) before reading `AXValue` or buffering fallback keys.
-  - Planned storage: SQLite + FTS5 + SQLCipher with encryption key in OS Keychain (`keyring`) and automatic TTL/disk-cap pruning.
+  - Storage: SQLite + FTS5 + SQLCipher with platform key storage (`keyring`); on Linux, an existing `vault.key` is preferred and a mode-0600 local key file is created if Secret Service is unavailable. The Linux fallback is same-user readable and is not equivalent to Secret Service. Automatic TTL/disk-cap pruning.
 
 ## File Index
 
@@ -70,7 +70,7 @@ Local-first (drafts stay 100% on-device), open-source desktop draft-recovery dae
 
 ## Linux (Ubuntu/Debian)
 
-**Trạng thái: M0–M5 đã triển khai; M6 tài liệu và kiểm thử cơ bản trên VM đã hoàn tất một phần.** Trên Ubuntu 26.04 arm64 desktop GNOME Wayland đã xác minh build/package/setup/UI, capture E2E qua AT-SPI và hotkey toàn cục `Ctrl+Shift+D` mở UI đúng tab Drafts từ daemon systemd. Khi Secret Service lỗi, daemon vẫn báo `store_ready=true` với warning và dùng RAM store; không chứng minh lưu DB bền vững. Data dir `0700` đã xác minh. Còn mở: keyring/SQLCipher persistence, PasswordText/denylist, hotkey conflicts/compositor khác GNOME, uninstall thật, đo lại RAM sau đợt sửa mới và distro/architecture khác. Số RAM cũ vượt mục tiêu. Xem [runbook](testing.md#linux-ubuntudebian-amd64--arm64).
+**Trạng thái: M0–M5 đã triển khai; M6 tài liệu và kiểm thử cơ bản trên VM đã hoàn tất một phần.** Trên Ubuntu 26.04 arm64 desktop GNOME Wayland đã xác minh build/package/setup/UI, Applications app-grid + Super search visibility, capture E2E qua AT-SPI, CLI history/search/prune qua daemon IPC, hotkey toàn cục `Ctrl+Shift+D`, và persistent SQLCipher vault qua Linux `vault.key` fallback. Key file mode `0600` trong data dir `0700`; draft đọc lại được sau restart daemon, không có Vault-unavailable warning. Secret Service/keyring thật chưa được xác minh (VM không có collection `default`); file fallback cùng-user đọc được nên không tương đương keyring. Còn mở: PasswordText/denylist, hotkey conflicts/compositor khác GNOME, uninstall thật, đo lại RAM sau đợt sửa mới và distro/architecture khác. Số RAM cũ vượt mục tiêu. Xem [runbook](testing.md#linux-ubuntudebian-amd64--arm64).
 
 - [x] M0 — Nền và tách IPC
 - [x] M1 — platform-linux capture
@@ -79,6 +79,6 @@ Local-first (drafts stay 100% on-device), open-source desktop draft-recovery dae
 - [x] M4 — tray và UI GTK4 (StatusNotifierItem + GTK4/libadwaita helper)
 - [x] M5 — đóng gói `.deb` và CI
 - [x] M6 — tài liệu và kiểm thử cơ bản trên Ubuntu arm64 desktop VM (một phần)
-- [ ] M6 còn mở — privacy/password, hotkey conflicts/compositor khác GNOME, keyring/SQLCipher bền vững, uninstall thật, đo lại hiệu năng và các distro/architecture/session khác
+- [ ] M6 còn mở — privacy/password, Secret Service/keyring thật, hotkey conflicts/compositor khác GNOME, uninstall thật, đo lại hiệu năng và các distro/architecture/session khác
 
 Xem [kế hoạch triển khai Linux chi tiết](linux-plan.md) và [runbook kiểm thử](testing.md#linux-ubuntudebian-amd64--arm64). APT repository là milestone/phase 2 trong tương lai, sau khi bản `.deb` chạy ổn định; không thuộc phạm vi triển khai ban đầu.

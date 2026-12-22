@@ -2,9 +2,12 @@
 Type=Application
 Name=Draftback
 Comment=Recover unsaved desktop drafts
-Exec=draftback-ui
+Exec=/usr/bin/draftback-ui
+TryExec=/usr/bin/draftback-ui
 Icon=draftback
 Terminal=false
 Categories=Utility;
+Keywords=draftback;draft;recovery;recover;notes;clipboard;
 StartupNotify=true
+StartupWMClass=com.draftback.Draftback
 X-GNOME-SingleWindow=true

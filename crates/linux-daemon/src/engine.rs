@@ -80,9 +80,7 @@ impl DaemonEngine {
         let onboarding_arc = Arc::new(Mutex::new(onboarding.clone()));
         let revision = Arc::new(AtomicU64::new(1));
         let stop_flag = Arc::new(AtomicBool::new(false));
-        if onboarding.completed || onboarding.step >= 2 {
-            Self::init_store_into(&store, &store_error, settings);
-        }
+        Self::init_store_into(&store, &store_error, settings);
 
         let engine = Self {
             store: Arc::clone(&store),
