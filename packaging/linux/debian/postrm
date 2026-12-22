@@ -20,6 +20,8 @@ case "$1" in
         for home in /root /home/*; do
             [ -d "$home/.config/systemd/user" ] || continue
             find "$home/.config/systemd/user" -maxdepth 4 -name 'draftback-daemon.service' -delete 2>/dev/null || true
+            rmdir "$home/.config/systemd/user/default.target.wants" 2>/dev/null || true
+            rmdir "$home/.config/systemd/user" 2>/dev/null || true
         done
         ;;
 esac

@@ -42,6 +42,13 @@ pub fn tab_after_onboarding(tab: UiTab) -> UiTab {
     }
 }
 
+pub fn is_gnome_desktop(current_desktop: Option<&str>, session_desktop: Option<&str>) -> bool {
+    [current_desktop, session_desktop]
+        .into_iter()
+        .flatten()
+        .any(|desktop| desktop.to_ascii_uppercase().contains("GNOME"))
+}
+
 use std::path::{Path, PathBuf};
 
 pub fn uninstall_package_command(
@@ -257,6 +264,14 @@ mod tests {
         assert_eq!(tab_after_onboarding(UiTab::Onboarding), UiTab::Drafts);
         assert_eq!(tab_after_onboarding(UiTab::Settings), UiTab::Settings);
         assert_eq!(tab_after_onboarding(UiTab::About), UiTab::About);
+    }
+
+    #[test]
+    fn detects_gnome_in_either_desktop_environment_variable() {
+        assert!(is_gnome_desktop(Some("ubuntu:GNOME"), None));
+        assert!(is_gnome_desktop(None, Some("gnome")));
+        assert!(!is_gnome_desktop(Some("KDE"), Some("plasma")));
+        assert!(!is_gnome_desktop(None, None));
     }
 
     #[test]

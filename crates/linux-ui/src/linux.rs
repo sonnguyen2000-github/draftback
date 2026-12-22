@@ -17,9 +17,11 @@ use libadwaita as adw;
 
 use draftback_linux_ui::{
     UiTab, apply_numeric_setting, decoder_from_index, decoder_index, format_bytes, format_time_hm,
-    onboarding_back, onboarding_next, parse_tab_args, tab_after_onboarding, theme_from_index,
-    theme_index, uninstall_package_command,
+    is_gnome_desktop, onboarding_back, onboarding_next, parse_tab_args, tab_after_onboarding,
+    theme_from_index, theme_index, uninstall_package_command,
 };
+
+const DAEMON_AUTO_START_MAX_ATTEMPTS: u8 = 2;
 
 thread_local! {
     static ACTIVE_UI: RefCell<Option<Weak<RefCell<UiState>>>> = const { RefCell::new(None) };
@@ -143,6 +145,9 @@ struct UiState {
     uninstall_child: Option<Child>,
     uninstall_cleanup_pending: bool,
     search_debounce: Rc<RefCell<Option<gtk::glib::SourceId>>>,
+    daemon_auto_start_attempts: u8,
+    daemon_start_in_progress: bool,
+    last_revision: u64,
 }
 
 impl UiState {
@@ -180,10 +185,34 @@ impl UiState {
     }
 
     fn show_daemon_unavailable(&self, error: &str) {
+        if self.root_stack.visible_child_name().as_deref() == Some("daemon-error") {
+            return;
+        }
         eprintln!("Draftback daemon IPC unavailable: {error}");
         self.banner_box.set_visible(false);
         self.header.set_visible(false);
         self.root_stack.set_visible_child_name("daemon-error");
+    }
+
+    fn start_daemon_after_connection_error(&mut self, error: &str) {
+        if self.daemon_start_in_progress
+            || self.root_stack.visible_child_name().as_deref() == Some("daemon-error")
+        {
+            return;
+        }
+        if self.daemon_auto_start_attempts >= DAEMON_AUTO_START_MAX_ATTEMPTS {
+            self.show_daemon_unavailable(error);
+            return;
+        }
+
+        self.daemon_auto_start_attempts += 1;
+        self.daemon_start_in_progress = true;
+        self.banner.set_text("Starting Draftback…");
+        self.banner_box.set_visible(true);
+        self.retry_button.set_visible(false);
+        let attempt = self.daemon_auto_start_attempts;
+        start_daemon_in_background();
+        schedule_daemon_auto_start_retry(attempt);
     }
 
     fn show_notice(&self, message: impl AsRef<str>) {
@@ -415,15 +444,29 @@ impl UiState {
                     continue;
                 }
                 Err(error) => {
-                    self.show_daemon_unavailable(&error);
+                    self.start_daemon_after_connection_error(&error);
                     continue;
                 }
             };
+            self.daemon_auto_start_attempts = 0;
+            self.daemon_start_in_progress = false;
             match reply.kind {
                 ReplyKind::Status => match decode::<DaemonStatusDto>(response) {
                     Ok(status) => {
+                        let revision_changed = status.revision != self.last_revision;
+                        self.last_revision = status.revision;
+                        let on_main =
+                            self.root_stack.visible_child_name().as_deref() == Some("main");
                         self.set_status(status.clone());
                         self.update_onboarding_view(Some(&status));
+                        if on_main
+                            && revision_changed
+                            && self.uninstall_child.is_none()
+                            && !self.uninstall_cleanup_pending
+                        {
+                            self.refresh_drafts();
+                            self.queue(ReplyKind::Stats, IpcRequest::GetStats);
+                        }
                     }
                     Err(error) => {
                         eprintln!("Could not decode daemon status: {error}");
@@ -652,6 +695,13 @@ pub fn run() {
     let app = adw::Application::builder()
         .application_id("com.draftback.Draftback")
         .build();
+    let inspector_restore = disable_gtk_inspector_keybinding();
+    app.connect_shutdown(move |_| {
+        if let Some((settings, previous)) = &inspector_restore {
+            use gtk::gio::prelude::*;
+            let _ = settings.set_boolean("enable-inspector-keybinding", *previous);
+        }
+    });
     let active_ui: Rc<RefCell<Option<Rc<RefCell<UiState>>>>> = Rc::new(RefCell::new(None));
     let active_ui_for_activate = Rc::clone(&active_ui);
     app.connect_activate(move |app| {
@@ -682,6 +732,22 @@ fn build_ui(
     let window = adw::ApplicationWindow::new(app);
     window.set_title(Some("Draftback"));
     window.set_default_size(900, 640);
+
+    // Ctrl+Shift+D is Draftback's capture hotkey; prevent GTK's built-in
+    // inspector shortcut from capturing it while the UI window is focused.
+    let key_controller = gtk::EventControllerKey::new();
+    key_controller.set_propagation_phase(gtk::PropagationPhase::Capture);
+    key_controller.connect_key_pressed(|_, key, _, state| {
+        if key == gtk::gdk::Key::d
+            && state.contains(gtk::gdk::ModifierType::CONTROL_MASK)
+            && state.contains(gtk::gdk::ModifierType::SHIFT_MASK)
+        {
+            gtk::glib::Propagation::Stop
+        } else {
+            gtk::glib::Propagation::Proceed
+        }
+    });
+    window.add_controller(key_controller);
 
     let root_stack = gtk::Stack::new();
     root_stack.set_transition_type(gtk::StackTransitionType::Crossfade);
@@ -930,10 +996,10 @@ fn build_ui(
     let daemon_error_icon = gtk::Image::from_icon_name("dialog-warning-symbolic");
     daemon_error_icon.add_css_class("warning");
     daemon_error_icon.set_pixel_size(48);
-    let daemon_error_title = gtk::Label::new(Some("Draftback daemon isn’t running"));
+    let daemon_error_title = gtk::Label::new(Some("Draftback couldn’t start"));
     daemon_error_title.add_css_class("title-2");
     let daemon_error_description = gtk::Label::new(Some(
-        "Start the background service with `draftback setup` (or `systemctl --user enable --now draftback-daemon.service`), then retry.",
+        "Try again. If the problem persists, reinstall Draftback or check that its background service is available.",
     ));
     daemon_error_description.set_wrap(true);
     daemon_error_description.set_wrap_mode(gtk::pango::WrapMode::WordChar);
@@ -1006,9 +1072,13 @@ fn build_ui(
         uninstall_child: None,
         uninstall_cleanup_pending: false,
         search_debounce: Rc::new(RefCell::new(None)),
+        daemon_auto_start_attempts: 0,
+        daemon_start_in_progress: false,
+        last_revision: 0,
     }));
 
     state.borrow().update_onboarding_view(None);
+    schedule_live_refresh(&state);
     connect_signals(
         &state,
         retry_button,
@@ -1048,8 +1118,13 @@ fn connect_signals(
     let weak = Rc::downgrade(state);
     daemon_retry_button.connect_clicked(move |_| {
         if let Some(state) = weak.upgrade() {
-            state.borrow().banner_box.set_visible(false);
-            state.borrow().refresh_all();
+            let mut state = state.borrow_mut();
+            state.daemon_auto_start_attempts = 0;
+            state.daemon_start_in_progress = false;
+            state.header.set_visible(false);
+            state.root_stack.set_visible_child_name("onboarding");
+            state.banner_box.set_visible(false);
+            state.start_daemon_after_connection_error("manual retry");
         }
     });
     let weak = Rc::downgrade(state);
@@ -1483,6 +1558,111 @@ fn find_in_path(program: &str) -> Option<std::path::PathBuf> {
         let path = directory.join(program);
         path.is_file().then_some(path)
     })
+}
+
+fn disable_gtk_inspector_keybinding() -> Option<(gtk::gio::Settings, bool)> {
+    use gtk::gio::prelude::*;
+    let source = gtk::gio::SettingsSchemaSource::default()?;
+    let schema = source.lookup("org.gtk.gtk4.Settings.Debug", true)?;
+    let settings = gtk::gio::Settings::new_full(&schema, None::<&gtk::gio::SettingsBackend>, None);
+    let previous = settings.boolean("enable-inspector-keybinding");
+    if previous {
+        let _ = settings.set_boolean("enable-inspector-keybinding", false);
+    }
+    Some((settings, previous))
+}
+
+fn schedule_live_refresh(ui: &Rc<RefCell<UiState>>) {
+    let weak = Rc::downgrade(ui);
+    gtk::glib::timeout_add_local(Duration::from_millis(1_000), move || {
+        let Some(ui) = weak.upgrade() else {
+            return gtk::glib::ControlFlow::Break;
+        };
+        let state = ui.borrow();
+        if state.daemon_start_in_progress
+            || state.uninstall_child.is_some()
+            || state.uninstall_cleanup_pending
+        {
+            return gtk::glib::ControlFlow::Continue;
+        }
+        match state.root_stack.visible_child_name().as_deref() {
+            Some("main") | Some("onboarding") => {
+                state.queue(ReplyKind::Status, IpcRequest::Status);
+            }
+            _ => {}
+        }
+        gtk::glib::ControlFlow::Continue
+    });
+}
+
+fn schedule_daemon_auto_start_retry(attempt: u8) {
+    let weak = ACTIVE_UI.with(|active| active.borrow().clone());
+    let Some(weak) = weak else {
+        return;
+    };
+    let delay = match attempt {
+        1 => Duration::from_millis(700),
+        _ => Duration::from_millis(1_500),
+    };
+    gtk::glib::timeout_add_local_once(delay, move || {
+        if let Some(ui) = weak.upgrade() {
+            let mut ui = ui.borrow_mut();
+            ui.daemon_start_in_progress = false;
+            ui.refresh_all();
+        }
+    });
+}
+
+fn start_daemon_in_background() {
+    let _ = thread::Builder::new()
+        .name("draftback-daemon-autostart".to_string())
+        .spawn(|| {
+            let systemctl_started = Command::new("systemctl")
+                .args(["--user", "enable", "--now", "draftback-daemon.service"])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .is_ok();
+
+            if !systemctl_started {
+                if let Some(daemon) = daemon_binary_path() {
+                    let _ = Command::new(daemon)
+                        .stdin(Stdio::null())
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null())
+                        .spawn();
+                }
+            }
+
+            let current_desktop = std::env::var("XDG_CURRENT_DESKTOP").ok();
+            let session_desktop = std::env::var("XDG_SESSION_DESKTOP").ok();
+            if is_gnome_desktop(current_desktop.as_deref(), session_desktop.as_deref()) {
+                let _ = Command::new("gsettings")
+                    .args([
+                        "set",
+                        "org.gnome.desktop.interface",
+                        "toolkit-accessibility",
+                        "true",
+                    ])
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn();
+            }
+        });
+}
+
+fn daemon_binary_path() -> Option<PathBuf> {
+    let sibling = std::env::current_exe()
+        .ok()
+        .and_then(|executable| {
+            executable
+                .parent()
+                .map(|directory| directory.join("draftback-daemon"))
+        })
+        .filter(|path| path.is_file());
+    sibling.or_else(|| find_in_path("draftback-daemon"))
 }
 
 fn cleanup_user_data() {
