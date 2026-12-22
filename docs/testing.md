@@ -332,3 +332,12 @@ draftback.exe search "<keyword>"
 - [ ] **Silent Installer & Uninstaller**:
   - `Draftback-v<ver>-windows-<arch>-setup.exe /S` installs to `%LOCALAPPDATA%\Programs\Draftback` and starts `draftback-daemon.exe`.
   - `%LOCALAPPDATA%\Programs\Draftback\Uninstall.exe /S` stops daemon/UI, removes `Run` key + `DraftbackDaemon` task, and deletes `%LOCALAPPDATA%\Programs\Draftback`.
+
+### 4. Linux clean-install checklist (Ubuntu/Debian)
+
+Xem checklist đầy đủ có trạng thái tại [linux-checklist.md](linux-checklist.md). Tóm tắt các mục đã pass trên VM Ubuntu 26.04 arm64 GNOME Wayland (bản `0.1.0-1` từ CI):
+- Cài sạch `apt-get install ./draftback_0.1.0-1_arm64.deb`; mở từ **Applications** không cần CLI: UI tự `systemctl --user enable --now draftback-daemon`, đặt GNOME accessibility, hiện onboarding đúng (bước 1 không có tray row, bước 2 vault ready, bước 3 mới có Start tray at login), xong vào 3 tab Drafts/Settings/About.
+- Live Drafts: gõ trong Text Editor → draft hiện trong ~1s không bấm Refresh; preview đúng; `draftback history/search/prune` qua IPC; restart daemon giữ draft; daemon tắt fallback DB bằng `vault.key`.
+- Hotkey Ctrl+Shift+D mở UI khi UI đóng; không còn mở GTK Inspector; Pause/Resume đổi status.
+- Password dialog (`zenity --password`) không bị capture/lưu/search; tray `connected to StatusNotifierWatcher`; Settings toast OSD + autostart file; error page “Draftback couldn’t start” + Retry tự bật daemon; uninstall cancel giữ nguyên, success purge sạch package/data/autostart/systemd/runtime/process, cài lại chạy ngay.
+- Còn mở: xem mục H trong [linux-checklist.md](linux-checklist.md) (ma trận distro/arch, reboot/relogin, RAM cuối, Secret Service default thật, denylist E2E, hotkey conflict với app đích, Copy/Clear-all UI).
