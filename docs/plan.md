@@ -70,7 +70,7 @@ Local-first (drafts stay 100% on-device), open-source desktop draft-recovery dae
 
 ## Linux (Ubuntu/Debian)
 
-**Trạng thái: M0–M5 đã triển khai; M6 tài liệu và kiểm thử cơ bản trên VM đã hoàn tất một phần.** Trên Ubuntu 26.04 arm64 desktop GNOME Wayland đã xác minh build/package/setup/UI, Applications app-grid + Super search visibility, capture E2E qua AT-SPI, CLI history/search/prune qua daemon IPC, hotkey toàn cục `Ctrl+Shift+D`, và persistent SQLCipher vault qua Linux `vault.key` fallback. Key file mode `0600` trong data dir `0700`; draft đọc lại được sau restart daemon, không có Vault-unavailable warning. Secret Service/keyring thật chưa được xác minh (VM không có collection `default`); file fallback cùng-user đọc được nên không tương đương keyring. Còn mở: PasswordText/denylist, hotkey conflicts/compositor khác GNOME, uninstall thật, đo lại RAM sau đợt sửa mới và distro/architecture khác. Số RAM cũ vượt mục tiêu. Xem [runbook](testing.md#linux-ubuntudebian-amd64--arm64).
+**Trạng thái: M0–M5 đã triển khai; M6 tài liệu và kiểm thử cơ bản trên VM đã hoàn tất một phần.** Trên Ubuntu 26.04 arm64 desktop GNOME Wayland đã xác minh build/package/setup/UI, Applications app-grid + Super search visibility, capture E2E qua AT-SPI, CLI history/search/prune qua daemon IPC, hotkey toàn cục `Ctrl+Shift+D`, và persistent SQLCipher vault qua Linux `vault.key` fallback. Key file mode `0600` trong data dir `0700`; draft đọc lại được sau restart daemon, không có Vault-unavailable warning. Secret Service/keyring thật chưa được xác minh (VM không có collection `default`); file fallback cùng-user đọc được nên không tương đương keyring. Còn mở: PasswordText/denylist, hotkey conflicts/compositor khác GNOME, xác nhận mật khẩu pkexec thật (VM dùng polkit rule tạm cho test), đo lại RAM sau đợt sửa mới và distro/architecture khác. Uninstall thật (cancel + success) và cleanup symlink/runtime đã được test trên VM. Số RAM cũ vượt mục tiêu. Xem [runbook](testing.md#linux-ubuntudebian-amd64--arm64).
 
 - [x] M0 — Nền và tách IPC
 - [x] M1 — platform-linux capture
@@ -79,6 +79,6 @@ Local-first (drafts stay 100% on-device), open-source desktop draft-recovery dae
 - [x] M4 — tray và UI GTK4 (StatusNotifierItem + GTK4/libadwaita helper)
 - [x] M5 — đóng gói `.deb` và CI
 - [x] M6 — tài liệu và kiểm thử cơ bản trên Ubuntu arm64 desktop VM (một phần)
-- [ ] M6 còn mở — privacy/password, Secret Service/keyring thật, hotkey conflicts/compositor khác GNOME, uninstall thật, đo lại hiệu năng và các distro/architecture/session khác
+- [ ] M6 còn mở — privacy/password, Secret Service/keyring thật, hotkey conflicts/compositor khác GNOME, xác nhận pkexec thật, đo lại hiệu năng và các distro/architecture/session khác
 
 Xem [kế hoạch triển khai Linux chi tiết](linux-plan.md) và [runbook kiểm thử](testing.md#linux-ubuntudebian-amd64--arm64). APT repository là milestone/phase 2 trong tương lai, sau khi bản `.deb` chạy ổn định; không thuộc phạm vi triển khai ban đầu.

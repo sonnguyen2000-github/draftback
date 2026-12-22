@@ -1,4 +1,5 @@
 use std::cell::{Cell, RefCell};
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::rc::{Rc, Weak};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
@@ -140,6 +141,7 @@ struct UiState {
     onboarding_autostart: gtk::Switch,
     initial_tab: UiTab,
     uninstall_child: Option<Child>,
+    uninstall_cleanup_pending: bool,
     search_debounce: Rc<RefCell<Option<gtk::glib::SourceId>>>,
 }
 
@@ -169,9 +171,19 @@ impl UiState {
     }
 
     fn show_error(&self, error: impl AsRef<str>) {
+        if self.root_stack.visible_child_name().as_deref() == Some("daemon-error") {
+            return;
+        }
         self.banner.set_text(error.as_ref());
         self.banner_box.set_visible(true);
         self.retry_button.set_visible(true);
+    }
+
+    fn show_daemon_unavailable(&self, error: &str) {
+        eprintln!("Draftback daemon IPC unavailable: {error}");
+        self.banner_box.set_visible(false);
+        self.header.set_visible(false);
+        self.root_stack.set_visible_child_name("daemon-error");
     }
 
     fn show_notice(&self, message: impl AsRef<str>) {
@@ -195,7 +207,10 @@ impl UiState {
         self.pause_button
             .set_label(if status.paused { "Resume" } else { "Pause" });
         if let Some(error) = status.store_error {
-            self.show_error(format!("Vault unavailable: {error}"));
+            eprintln!("Draftback encrypted vault unavailable: {error}");
+            self.show_error(
+                "The encrypted vault isn’t available. Check that your desktop keyring is unlocked, then retry.",
+            );
         } else {
             self.banner_box.set_visible(false);
         }
@@ -233,6 +248,7 @@ impl UiState {
 
     fn set_onboarding(&mut self, state: OnboardingStateDto) {
         self.onboarding_step = state.step.min(2);
+        self.banner_box.set_visible(false);
         if state.completed {
             self.header.set_visible(true);
             self.root_stack.set_visible_child_name("main");
@@ -254,7 +270,10 @@ impl UiState {
             1 => {
                 let store_details = status
                     .and_then(|status| status.store_error.as_deref())
-                    .map(|error| format!("Secret Service / encrypted vault status: {error}"))
+                    .map(|error| {
+                        eprintln!("Draftback onboarding vault status: {error}");
+                        "The encrypted vault is unavailable. Check that your desktop keyring is unlocked.".to_string()
+                    })
                     .unwrap_or_else(|| {
                         status.map_or_else(
                             || "Checking the Secret Service and encrypted local vault…".to_string(),
@@ -366,19 +385,37 @@ impl UiState {
                 Ok(reply) => reply,
                 Err(TryRecvError::Empty | TryRecvError::Disconnected) => return,
             };
+            if matches!(&reply.kind, ReplyKind::Uninstall) {
+                match reply.result {
+                    Ok(response) if response.ok => self.finish_uninstall(false),
+                    Ok(response) => {
+                        let error = response
+                            .error
+                            .unwrap_or_else(|| "daemon rejected the uninstall request".to_string());
+                        eprintln!("Draftback daemon uninstall request failed: {error}");
+                        self.finish_uninstall(true);
+                    }
+                    Err(error) => {
+                        eprintln!("Draftback daemon uninstall request failed: {error}");
+                        self.finish_uninstall(true);
+                    }
+                }
+                continue;
+            }
             let response = match reply.result {
                 Ok(response) if response.ok => response,
                 Ok(response) => {
-                    self.show_error(format!(
-                        "Daemon unavailable: {}",
+                    eprintln!(
+                        "Draftback daemon rejected a request: {}",
                         response
                             .error
-                            .unwrap_or_else(|| "daemon rejected the request".to_string())
-                    ));
+                            .unwrap_or_else(|| "unknown daemon error".to_string())
+                    );
+                    self.show_error("Draftback couldn’t complete that request. Please try again.");
                     continue;
                 }
                 Err(error) => {
-                    self.show_error(format!("Daemon unavailable: {error}"));
+                    self.show_daemon_unavailable(&error);
                     continue;
                 }
             };
@@ -388,18 +425,23 @@ impl UiState {
                         self.set_status(status.clone());
                         self.update_onboarding_view(Some(&status));
                     }
-                    Err(error) => self.show_error(format!("Could not load daemon status: {error}")),
+                    Err(error) => {
+                        eprintln!("Could not decode daemon status: {error}");
+                        self.show_error("Couldn’t load Draftback status. Please retry.")
+                    }
                 },
                 ReplyKind::Onboarding => match decode::<OnboardingStateDto>(response) {
                     Ok(state) => self.set_onboarding(state),
                     Err(error) => {
-                        self.show_error(format!("Could not load onboarding state: {error}"))
+                        eprintln!("Could not decode onboarding state: {error}");
+                        self.show_error("Couldn’t load setup status. Please retry.")
                     }
                 },
                 ReplyKind::Stats => match decode::<StorageStatsDto>(response) {
                     Ok(stats) => self.set_stats(stats),
                     Err(error) => {
-                        self.show_error(format!("Could not load vault settings: {error}"))
+                        eprintln!("Could not decode vault settings: {error}");
+                        self.show_error("Couldn’t load settings. Please retry.")
                     }
                 },
                 ReplyKind::Drafts(query) => {
@@ -407,7 +449,8 @@ impl UiState {
                         match decode::<Vec<DraftItemDto>>(response) {
                             Ok(drafts) => self.set_drafts(drafts),
                             Err(error) => {
-                                self.show_error(format!("Could not load drafts: {error}"))
+                                eprintln!("Could not decode drafts: {error}");
+                                self.show_error("Couldn’t load drafts. Please retry.")
                             }
                         }
                     }
@@ -417,7 +460,10 @@ impl UiState {
                         self.settings = settings;
                         self.show_notice("Settings saved");
                     }
-                    Err(error) => self.show_error(format!("Could not save settings: {error}")),
+                    Err(error) => {
+                        eprintln!("Could not decode saved settings: {error}");
+                        self.show_error("Couldn’t save settings. Please retry.")
+                    }
                 },
                 ReplyKind::SetOpenAtLogin(enabled) => {
                     self.settings.open_at_login = enabled;
@@ -461,34 +507,28 @@ impl UiState {
                         ));
                         self.refresh_all();
                     }
-                    Err(error) => self.show_error(error),
+                    Err(error) => {
+                        eprintln!("Could not decode prune result: {error}");
+                        self.show_error("Couldn’t prune drafts. Please retry.")
+                    }
                 },
                 ReplyKind::ClearAll => {
                     self.show_notice("All drafts cleared");
                     self.selected_id = None;
                     self.refresh_all();
                 }
-                ReplyKind::Uninstall => {
-                    self.start_package_uninstall();
-                }
+                ReplyKind::Uninstall => unreachable!("uninstall replies are handled above"),
             }
         }
     }
 
     fn start_package_uninstall(&mut self) {
-        // The daemon has already removed local data. Disable its user service before
-        // asking the desktop for administrator authorization to remove the package.
-        self.show_notice("Local data removed; removing the installed package…");
-        let _ = Command::new("systemctl")
-            .args(["--user", "disable", "draftback-daemon.service"])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-
+        // Remove the installed package before touching local data so cancelled authorization is safe.
         let pkexec = find_in_path("pkexec").is_some();
         let Some((program, args)) = uninstall_package_command(pkexec) else {
-            self.show_uninstall_guidance("pkexec is not installed");
+            self.show_uninstall_guidance(
+                "pkexec is not installed. No local data was removed. Run `sudo apt purge draftback` to uninstall.",
+            );
             return;
         };
         match Command::new(program)
@@ -502,8 +542,9 @@ impl UiState {
                 self.uninstall_child = Some(child);
                 schedule_uninstall_watch();
             }
-            Err(error) => self
-                .show_uninstall_guidance(&format!("Could not start the package manager: {error}")),
+            Err(error) => self.show_uninstall_guidance(&format!(
+                "Could not start the package manager: {error}. No local data was removed. Run `sudo apt purge draftback` to uninstall."
+            )),
         }
     }
 
@@ -514,10 +555,13 @@ impl UiState {
         match child.try_wait() {
             Ok(Some(status)) => {
                 if status.success() {
-                    self.window.close();
+                    self.uninstall_cleanup_pending = true;
+                    self.show_notice("Package removed; finishing cleanup…");
+                    self.queue(ReplyKind::Uninstall, IpcRequest::UninstallApp);
+                    schedule_uninstall_cleanup_timeout();
                 } else {
                     self.show_uninstall_guidance(
-                        "Package removal was cancelled or did not complete",
+                        "Uninstall cancelled — nothing was removed. Run `sudo apt purge draftback` if you want to uninstall from a terminal.",
                     );
                 }
                 false
@@ -527,31 +571,62 @@ impl UiState {
                 true
             }
             Err(error) => {
-                self.show_uninstall_guidance(&format!(
-                    "Could not check the package manager: {error}"
-                ));
+                eprintln!("Could not check the package manager: {error}");
+                self.show_uninstall_guidance(
+                    "Could not check whether package removal completed. No local data was removed.",
+                );
                 false
             }
         }
     }
 
-    fn show_uninstall_guidance(&self, reason: &str) {
+    fn finish_uninstall(&mut self, fallback_local_cleanup: bool) {
+        if !self.uninstall_cleanup_pending {
+            return;
+        }
+        self.uninstall_cleanup_pending = false;
+        if fallback_local_cleanup {
+            cleanup_user_data();
+        }
+        cleanup_user_service();
+        stop_tray_process();
+        spawn_detached_uninstall_cleanup();
+
+        let window = self.window.clone();
+        gtk::glib::timeout_add_local_once(Duration::from_millis(250), move || {
+            remove_runtime_directory();
+            gtk::glib::timeout_add_local_once(Duration::from_millis(250), move || {
+                remove_runtime_directory();
+                window.close();
+            });
+        });
+    }
+
+    fn show_uninstall_guidance(&self, message: &str) {
         let dialog = gtk::MessageDialog::builder()
             .transient_for(&self.window)
             .modal(true)
             .message_type(gtk::MessageType::Info)
             .buttons(gtk::ButtonsType::Ok)
-            .text(&format!(
-                "{reason}.\n\nDraftback's local data has been removed. To remove the installed package, run:\nsudo apt remove draftback"
-            ))
+            .text(message)
             .build();
-        let window = self.window.clone();
         dialog.connect_response(move |dialog, _| {
             dialog.close();
-            window.close();
         });
         dialog.present();
     }
+}
+
+fn schedule_uninstall_cleanup_timeout() {
+    let weak = ACTIVE_UI.with(|active| active.borrow().clone());
+    let Some(weak) = weak else {
+        return;
+    };
+    gtk::glib::timeout_add_local_once(Duration::from_millis(900), move || {
+        if let Some(ui) = weak.upgrade() {
+            ui.borrow_mut().finish_uninstall(true);
+        }
+    });
 }
 
 fn schedule_uninstall_watch() {
@@ -657,6 +732,9 @@ fn build_ui(
     let retry_button = gtk::Button::with_label("Retry");
     retry_button.set_visible(false);
     retry_button.set_hexpand(false);
+    let banner_icon = gtk::Image::from_icon_name("dialog-warning-symbolic");
+    banner_icon.add_css_class("warning");
+    banner_box.append(&banner_icon);
     banner_box.append(&banner);
     banner_box.append(&retry_button);
     banner_box.set_visible(false);
@@ -826,6 +904,7 @@ fn build_ui(
         "Optional; can be changed later in Settings",
     );
     let onboarding_group = adw::PreferencesGroup::new();
+    onboarding_group.set_visible(false);
     onboarding_group.add(&onboarding_autostart_row);
     let onboarding_nav = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     onboarding_nav.append(&onboarding_back);
@@ -848,6 +927,33 @@ fn build_ui(
     main_overlay.add_overlay(&toast_revealer);
     root_stack.add_named(&main_overlay, Some("main"));
     root_stack.add_named(&onboarding_page, Some("onboarding"));
+    let daemon_error_icon = gtk::Image::from_icon_name("dialog-warning-symbolic");
+    daemon_error_icon.add_css_class("warning");
+    daemon_error_icon.set_pixel_size(48);
+    let daemon_error_title = gtk::Label::new(Some("Draftback daemon isn’t running"));
+    daemon_error_title.add_css_class("title-2");
+    let daemon_error_description = gtk::Label::new(Some(
+        "Start the background service with `draftback setup` (or `systemctl --user enable --now draftback-daemon.service`), then retry.",
+    ));
+    daemon_error_description.set_wrap(true);
+    daemon_error_description.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+    daemon_error_description.set_max_width_chars(72);
+    daemon_error_description.set_justify(gtk::Justification::Center);
+    let daemon_retry_button = gtk::Button::with_label("Retry");
+    daemon_retry_button.add_css_class("suggested-action");
+    let daemon_error_page = gtk::Box::new(gtk::Orientation::Vertical, 16);
+    daemon_error_page.add_css_class("card");
+    daemon_error_page.set_halign(gtk::Align::Center);
+    daemon_error_page.set_valign(gtk::Align::Center);
+    daemon_error_page.set_margin_start(36);
+    daemon_error_page.set_margin_end(36);
+    daemon_error_page.set_margin_top(32);
+    daemon_error_page.set_margin_bottom(32);
+    daemon_error_page.append(&daemon_error_icon);
+    daemon_error_page.append(&daemon_error_title);
+    daemon_error_page.append(&daemon_error_description);
+    daemon_error_page.append(&daemon_retry_button);
+    root_stack.add_named(&daemon_error_page, Some("daemon-error"));
     root_stack.set_visible_child_name("onboarding");
     header.set_visible(false);
     let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -898,12 +1004,15 @@ fn build_ui(
         onboarding_autostart,
         initial_tab,
         uninstall_child: None,
+        uninstall_cleanup_pending: false,
         search_debounce: Rc::new(RefCell::new(None)),
     }));
 
+    state.borrow().update_onboarding_view(None);
     connect_signals(
         &state,
         retry_button,
+        daemon_retry_button,
         refresh_button,
         copy_button,
         delete_button,
@@ -919,6 +1028,7 @@ fn build_ui(
 fn connect_signals(
     state: &Rc<RefCell<UiState>>,
     retry_button: gtk::Button,
+    daemon_retry_button: gtk::Button,
     refresh_button: gtk::Button,
     copy_button: gtk::Button,
     delete_button: gtk::Button,
@@ -931,6 +1041,14 @@ fn connect_signals(
     let weak = Rc::downgrade(state);
     retry_button.connect_clicked(move |_| {
         if let Some(state) = weak.upgrade() {
+            state.borrow().banner_box.set_visible(false);
+            state.borrow().refresh_all();
+        }
+    });
+    let weak = Rc::downgrade(state);
+    daemon_retry_button.connect_clicked(move |_| {
+        if let Some(state) = weak.upgrade() {
+            state.borrow().banner_box.set_visible(false);
             state.borrow().refresh_all();
         }
     });
@@ -1091,9 +1209,7 @@ fn connect_uninstall_confirmation(state: &Rc<RefCell<UiState>>, button: gtk::But
             if response == gtk::ResponseType::Accept
                 && let Some(state) = weak_state.upgrade()
             {
-                state
-                    .borrow()
-                    .queue(ReplyKind::Uninstall, IpcRequest::UninstallApp);
+                state.borrow_mut().start_package_uninstall();
             }
             dialog.close();
         });
@@ -1367,4 +1483,101 @@ fn find_in_path(program: &str) -> Option<std::path::PathBuf> {
         let path = directory.join(program);
         path.is_file().then_some(path)
     })
+}
+
+fn cleanup_user_data() {
+    let _ = draftback_core::delete_default_keychain_key();
+    if let Ok(data_dir) = draftback_core::default_data_dir() {
+        let _ = std::fs::remove_dir_all(data_dir);
+    }
+    if let Some(config_home) = config_home() {
+        let _ = std::fs::remove_file(config_home.join("autostart/draftback-tray.desktop"));
+        remove_matching_service_files(&config_home.join("systemd/user"));
+    }
+}
+
+fn cleanup_user_service() {
+    // Do not stop the daemon synchronously here: it is already exiting cleanly
+    // after UninstallApp and needs to finish removing its runtime socket/lock.
+    // A detached cleanup pass runs a moment later to remove whatever remains.
+    if let Some(config_home) = config_home() {
+        remove_matching_service_files(&config_home.join("systemd/user"));
+    }
+    if find_in_path("systemctl").is_some() {
+        let _ = Command::new("systemctl")
+            .args(["--user", "daemon-reload"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+}
+
+fn spawn_detached_uninstall_cleanup() {
+    let script = r#"
+(sleep 1
+systemctl --user disable draftback-daemon.service >/dev/null 2>&1 || true
+systemctl --user disable --now draftback-daemon.service >/dev/null 2>&1 || true
+systemctl --user daemon-reload >/dev/null 2>&1 || true
+pkill -x draftback-tray >/dev/null 2>&1 || true
+if [ -n "$XDG_RUNTIME_DIR" ]; then rm -rf -- "$XDG_RUNTIME_DIR/draftback"; fi
+if [ -n "$HOME" ]; then
+    find "$HOME/.config/systemd/user" -maxdepth 4 -name 'draftback-daemon.service' -delete 2>/dev/null || true
+    rmdir "$HOME/.config/systemd/user/default.target.wants" 2>/dev/null || true
+    rmdir "$HOME/.config/systemd/user" 2>/dev/null || true
+fi) >/dev/null 2>&1 &
+"#;
+    match Command::new("/bin/sh")
+        .arg("-c")
+        .arg(script)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    {
+        Ok(_) => {}
+        Err(error) => eprintln!("failed to start detached uninstall cleanup: {error}"),
+    }
+}
+
+fn config_home() -> Option<PathBuf> {
+    std::env::var_os("XDG_CONFIG_HOME")
+        .filter(|path| !path.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .filter(|home| !home.is_empty())
+                .map(|home| PathBuf::from(home).join(".config"))
+        })
+}
+
+fn remove_matching_service_files(path: &Path) {
+    let Ok(entries) = std::fs::read_dir(path) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let entry_path = entry.path();
+        if entry.file_name() == "draftback-daemon.service" {
+            let _ = std::fs::remove_file(entry_path);
+        } else if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            remove_matching_service_files(&entry_path);
+        }
+    }
+}
+
+fn stop_tray_process() {
+    if find_in_path("pkill").is_some() {
+        let _ = Command::new("pkill")
+            .args(["-x", "draftback-tray"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+}
+
+fn remove_runtime_directory() {
+    if let Some(runtime_dir) = std::env::var_os("XDG_RUNTIME_DIR").filter(|path| !path.is_empty()) {
+        let _ = std::fs::remove_dir_all(PathBuf::from(runtime_dir).join("draftback"));
+    }
 }

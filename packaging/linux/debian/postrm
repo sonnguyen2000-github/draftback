@@ -13,6 +13,14 @@ case "$1" in
         if command -v systemctl >/dev/null 2>&1; then
             systemctl daemon-reload
         fi
+
+        # Remove per-user wants symlinks for the unit (apt purge removed the
+        # unit file itself, which leaves systemctl --user disable unable to
+        # clean these links).
+        for home in /root /home/*; do
+            [ -d "$home/.config/systemd/user" ] || continue
+            find "$home/.config/systemd/user" -maxdepth 4 -name 'draftback-daemon.service' -delete 2>/dev/null || true
+        done
         ;;
 esac
 

@@ -83,7 +83,7 @@ fn run_linux() -> i32 {
             return 1;
         }
     };
-    let ipc_server = match UnixIpcServer::start(socket_path, move |request| {
+    let ipc_server = match UnixIpcServer::start(&socket_path, move |request| {
         engine_for_ipc.handle_ipc(request)
     }) {
         Ok(server) => server,
@@ -103,6 +103,12 @@ fn run_linux() -> i32 {
 
     drop(ipc_server);
     drop(engine);
+    drop(_instance_guard);
+    if let Some(runtime_dir) = socket_path.parent() {
+        let _ = std::fs::remove_file(runtime_dir.join("lock"));
+        let _ = std::fs::remove_file(&socket_path);
+        let _ = std::fs::remove_dir(runtime_dir);
+    }
     0
 }
 
